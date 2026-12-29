@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1117">
+  <title>MP4 Splitter — Lossless WASM</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="6" cy="6" r="3"></circle>
+          <circle cx="6" cy="18" r="3"></circle>
+          <line x1="20" y1="4" x2="8.12" y2="15.88"></line>
+          <line x1="14.47" y1="14.48" x2="20" y2="20"></line>
+          <line x1="8.12" y1="8.12" x2="12" y2="12"></line>
+        </svg>
+      </div>
+      <div>
+        <h1>MP4 Splitter</h1>
+        <p class="subtitle">MP4Tools • Lossless WebAssembly</p>
+      </div>
+    </div>
+    <button id="openBtn" class="btn btn-secondary btn-sm" type="button">
+      Open Video
+    </button>
+    <input id="fileInput" type="file" accept="video/mp4,video/quicktime,audio/mp4,.mp4,.m4v,.m4a,.mov" hidden>
+  </header>
+
+  <main class="container">
+    <!-- Loading / Error Banner -->
+    <div id="statusBanner" class="banner hidden" role="status"></div>
+
+    <!-- Empty Dropzone -->
+    <section id="emptyState" class="card empty-state">
+      <div id="dropZone" class="drop-zone">
+        <div class="drop-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="4" width="20" height="16" rx="3"></rect>
+            <polygon points="10 9 16 12 10 15 10 9" fill="currentColor" stroke="none"></polygon>
+          </svg>
+        </div>
+        <h2>Select an MP4 video to split</h2>
+        <p class="muted">
+          Splits happen directly on your phone with zero uploads and zero re-encoding.
+          Only metadata enters WebAssembly (~47 KB engine).
+        </p>
+        <button id="pickHeroBtn" class="btn btn-primary btn-lg" type="button">
+          Choose MP4 File
+        </button>
+        <div class="pill-row">
+          <span class="pill">Lossless copy</span>
+          <span class="pill">Keyframe snap</span>
+          <span class="pill">Faststart output</span>
+          <span class="pill">Android friendly</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Editor -->
+    <div id="workspace" class="workspace hidden">
+      <!-- Left / Top: Preview & Scrubber -->
+      <section class="card preview-card">
+        <div class="file-strip">
+          <span id="fileName" class="file-name"></span>
+          <span id="fileSize" class="file-size muted"></span>
+        </div>
+
+        <div class="player-wrap">
+          <video id="videoEl" playsinline preload="metadata"></video>
+          <div id="audioOnlyOverlay" class="audio-overlay hidden">
+            <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.6">
+              <path d="M9 18V5l12-2v13"></path>
+              <circle cx="6" cy="18" r="3"></circle>
+              <circle cx="18" cy="16" r="3"></circle>
+            </svg>
+            <span>Audio-only MP4/M4A</span>
+          </div>
+        </div>
+
+        <!-- Timeline with keyframe ticks and split highlights -->
+        <div class="timeline-box">
+          <div class="timeline-visual" aria-hidden="true">
+            <div id="segmentHighlights" class="segment-highlights"></div>
+            <div id="keyframeTicks" class="keyframe-ticks"></div>
+            <div id="splitPins" class="split-pins"></div>
+          </div>
+          <input id="seekSlider" class="seek-slider" type="range" min="0" max="1000" step="1" value="0" aria-label="Video position">
+          <div class="timeline-labels">
+            <span id="curTimeLabel">0:00.000</span>
+            <span id="durTimeLabel">0:00.000</span>
+          </div>
+        </div>
+
+        <!-- Transport & Step Controls -->
+        <div class="transport-row">
+          <button id="playPauseBtn" class="btn btn-icon btn-primary" type="button" aria-label="Play or pause">
+            <svg id="playIcon" viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+              <polygon points="7 5 19 12 7 19 7 5"></polygon>
+            </svg>
+            <svg id="pauseIcon" class="hidden" viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+              <rect x="6" y="5" width="4" height="14" rx="1"></rect>
+              <rect x="14" y="5" width="4" height="14" rx="1"></rect>
+            </svg>
+          </button>
+
+          <div class="step-group" role="group" aria-label="Seek steps">
+            <button id="prevKfBtn" class="btn btn-secondary btn-xs" type="button" title="Previous keyframe">|&lt; KF</button>
+            <button id="back1sBtn" class="btn btn-secondary btn-xs" type="button" title="Back 1 second">-1s</button>
+            <button id="backFrameBtn" class="btn btn-secondary btn-xs" type="button" title="Back 1 frame">-1f</button>
+            <button id="fwdFrameBtn" class="btn btn-secondary btn-xs" type="button" title="Forward 1 frame">+1f</button>
+            <button id="fwd1sBtn" class="btn btn-secondary btn-xs" type="button" title="Forward 1 second">+1s</button>
+            <button id="nextKfBtn" class="btn btn-secondary btn-xs" type="button" title="Next keyframe">KF &gt;|</button>
+          </div>
+        </div>
+
+        <!-- Time input & Keyframe snap setting (matching MP4Splitter) -->
+        <div class="time-row">
+          <label class="time-input-wrap">
+            <span class="field-label">Time</span>
+            <input id="timeInput" class="input mono" type="text" value="0:00:00.000" inputmode="decimal" spellcheck="false">
+          </label>
+
+          <label class="toggle-wrap" title="Snap seek and split points to key frames (I-frames)">
+            <input id="kfSnapToggle" type="checkbox" checked>
+            <span class="toggle-track"></span>
+            <span class="toggle-text">Snap to keyframes</span>
+          </label>
+        </div>
+
+        <!-- Media Metadata Strip -->
+        <div id="metaChips" class="meta-chips"></div>
+      </section>
+
+      <!-- Right / Bottom: Split Modes & Segments -->
+      <section class="card controls-card">
+        <nav class="tabs" role="tablist" aria-label="Split mode">
+          <button class="tab active" data-mode="points" role="tab" aria-selected="true" type="button">Split Points</button>
+          <button class="tab" data-mode="range" role="tab" aria-selected="false" type="button">Time Range</button>
+          <button class="tab" data-mode="equal" role="tab" aria-selected="false" type="button">Equal Parts</button>
+        </nav>
+
+        <!-- Mode: Split Points (MP4Splitter default) -->
+        <div id="panelPoints" class="tab-panel" role="tabpanel">
+          <div class="panel-actions">
+            <button id="addPointBtn" class="btn btn-primary" type="button">+ Add Split Point</button>
+            <button id="clearPointsBtn" class="btn btn-secondary btn-sm" type="button">Remove All</button>
+          </div>
+          <p class="hint">
+            Scrub to where you want to cut and tap <strong>Add Split Point</strong>.
+            Each checked clip below will be exported losslessly.
+          </p>
+        </div>
+
+        <!-- Mode: Time Range (Trim single clip) -->
+        <div id="panelRange" class="tab-panel hidden" role="tabpanel">
+          <div class="range-grid">
+            <div class="range-field">
+              <label for="rangeStartInput" class="field-label">Start time</label>
+              <div class="input-action">
+                <input id="rangeStartInput" class="input mono" type="text" value="0:00:00.000" inputmode="decimal">
+                <button id="setStartBtn" class="btn btn-secondary btn-sm" type="button">Use Current</button>
+              </div>
+            </div>
+            <div class="range-field">
+              <label for="rangeEndInput" class="field-label">End time</label>
+              <div class="input-action">
+                <input id="rangeEndInput" class="input mono" type="text" value="0:00:00.000" inputmode="decimal">
+                <button id="setEndBtn" class="btn btn-secondary btn-sm" type="button">Use Current</button>
+              </div>
+            </div>
+          </div>
+          <div class="range-options">
+            <label class="checkbox-label">
+              <input id="snapEndKfCheck" type="checkbox">
+              <span>Snap end to nearest keyframe</span>
+            </label>
+            <button id="previewRangeBtn" class="btn btn-secondary btn-sm" type="button">Preview Range</button>
+          </div>
+          <div id="rangePreviewInfo" class="resolved-note"></div>
+        </div>
+
+        <!-- Mode: Equal Parts -->
+        <div id="panelEqual" class="tab-panel hidden" role="tabpanel">
+          <div class="equal-subtabs">
+            <button id="equalByCountBtn" class="chip active" type="button">By Number of Parts</button>
+            <button id="equalByDurBtn" class="chip" type="button">By Duration (sec)</button>
+          </div>
+
+          <div id="equalCountRow" class="equal-row">
+            <label class="equal-input-wrap">
+              <span class="field-label">Parts</span>
+              <input id="equalPartsInput" class="input" type="number" min="2" max="100" value="2">
+            </label>
+            <div class="quick-chips">
+              <button class="chip" data-parts="2" type="button">2</button>
+              <button class="chip" data-parts="3" type="button">3</button>
+              <button class="chip" data-parts="4" type="button">4</button>
+              <button class="chip" data-parts="5" type="button">5</button>
+              <button class="chip" data-parts="10" type="button">10</button>
+            </div>
+          </div>
+
+          <div id="equalDurRow" class="equal-row hidden">
+            <label class="equal-input-wrap">
+              <span class="field-label">Seconds each</span>
+              <input id="equalDurInput" class="input" type="number" min="1" max="86400" value="30">
+            </label>
+            <div class="quick-chips">
+              <button class="chip" data-dur="15" type="button">15s</button>
+              <button class="chip" data-dur="30" type="button">30s</button>
+              <button class="chip" data-dur="60" type="button">1m</button>
+              <button class="chip" data-dur="180" type="button">3m</button>
+              <button class="chip" data-dur="300" type="button">5m</button>
+            </div>
+          </div>
+
+          <div class="panel-actions">
+            <button id="generateEqualBtn" class="btn btn-primary" type="button">Generate Parts</button>
+          </div>
+          <p class="hint">Boundaries align to keyframes so every clip starts cleanly with zero re-encoding.</p>
+        </div>
+
+        <!-- Checkable Segment Table (Split Points & Equal Parts) -->
+        <div id="segmentListSection" class="segment-section">
+          <div class="segment-header">
+            <h3>Segments</h3>
+            <span id="segmentSummary" class="muted">No split points yet</span>
+          </div>
+          <div id="segmentList" class="segment-list"></div>
+        </div>
+
+        <!-- Primary Split Action -->
+        <div class="export-bar">
+          <button id="startSplitBtn" class="btn btn-accent btn-lg" type="button" disabled>
+            Start Splitting
+          </button>
+          <div id="progressWrap" class="progress-wrap hidden">
+            <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
+            <span id="progressText" class="muted"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Exported Clips -->
+      <section id="resultsCard" class="card results-card hidden">
+        <div class="results-header">
+          <div>
+            <h2>Exported Clips</h2>
+            <p id="resultsMeta" class="muted"></p>
+          </div>
+          <button id="downloadAllBtn" class="btn btn-primary btn-sm" type="button">Download All</button>
+        </div>
+        <div id="resultsList" class="results-list"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Inline Clip Preview Modal -->
+  <div id="previewModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div class="modal-content card">
+      <div class="modal-header">
+        <h3 id="modalTitle">Clip Preview</h3>
+        <button id="closeModalBtn" class="btn btn-secondary btn-xs" type="button">Close</button>
+      </div>
+      <video id="modalVideo" controls playsinline></video>
+      <p id="modalMeta" class="muted"></p>
+    </div>
+  </div>
+
+  <footer class="app-footer muted">
+    Based on MP4Tools (MP4Splitter) workflow • Standalone C → WebAssembly engine
+  </footer>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

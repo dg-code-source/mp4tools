@@ -17,6 +17,8 @@ Instead of compiling all of FFmpeg (~25–30 MB WASM download), this project rep
 - **Split Points mode** (MP4Splitter workflow): Scrub with keyframe ticks, time entry (`HH:MM:SS.mmm`), `±1s` / `±1f` / Prev & Next Keyframe controls, add split points, check/uncheck individual segments, remove individual points or clear all.
 - **Time Range mode**: Trim a single clip with Start/End inputs or `Use Current`, live resolved lossless range preview, optional snap-end-to-keyframe, and range preview playback.
 - **Equal Parts mode**: Split by **number of parts** (2–100) or by **duration** (15s, 30s, 1m, 3m, 5m, or custom seconds).
+- **Direct MP4 URL mode (HTTP Range):** Paste any CORS-enabled direct `.mp4` link to read only box headers/`moov` and fetch only the cut byte ranges (no full-file download; falls back to full download if the server allows CORS without Range support).
+- **Copyable `yt-dlp` helper:** Pasting a YouTube link displays a safely shell-quoted `yt-dlp` command (e.g. for Termux on Android or desktop) to save a compatible H.264/AAC MP4 and open it here — since pure static GitHub Pages cannot fetch YouTube directly due to CORS and player/bot restrictions.
 - **Export**: Preview each clip inline, **Download**, **Download All**, or Android **Share** (when Web Share Level 2 file sharing is supported).
 
 ## Project Layout
@@ -25,6 +27,7 @@ Instead of compiling all of FFmpeg (~25–30 MB WASM download), this project rep
 - `src/cli_test.c` — Optional native CLI harness for host testing
 - `web/mp4split.wasm` — Compiled WebAssembly engine (~47 KB, zero imports)
 - `web/mp4split-wasm.js` — Zero-copy `File`/`Blob` wrapper around the WASM exports
+- `web/remote-mp4.js` — Direct CORS-enabled MP4 URL loader (HTTP Range) & safe `yt-dlp` command builder
 - `web/index.html`, `web/styles.css`, `web/app.js` — Mobile-first browser UI
 - `build.sh` — Rebuilds `web/mp4split.wasm` using `clang --target=wasm32` + `wasm-ld` (no Emscripten required)
 - `tests/test_wasm.js` — End-to-end Node.js test suite verified with `ffprobe` & `ffmpeg`

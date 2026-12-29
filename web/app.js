@@ -1,4 +1,10 @@
 import { Mp4Splitter, SNAP_FLOOR, SNAP_NEAREST } from './mp4split-wasm.js';
+import {
+  isYouTubeUrl,
+  buildYtDlpCommand,
+  openRemoteMp4,
+  assembleRemoteSegment,
+} from './remote-mp4.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -20,7 +26,11 @@ const state = {
 
 const els = {
   openBtn: $('openBtn'),
+  urlModalBtn: $('urlModalBtn'),
   pickHeroBtn: $('pickHeroBtn'),
+  heroUrlInput: $('heroUrlInput'),
+  heroUrlBtn: $('heroUrlBtn'),
+  heroYtdlpBox: $('heroYtdlpBox'),
   fileInput: $('fileInput'),
   dropZone: $('dropZone'),
   emptyState: $('emptyState'),
@@ -93,6 +103,13 @@ const els = {
   modalVideo: $('modalVideo'),
   modalMeta: $('modalMeta'),
   closeModalBtn: $('closeModalBtn'),
+
+  urlModal: $('urlModal'),
+  urlModalBackdrop: $('urlModalBackdrop'),
+  modalUrlInput: $('modalUrlInput'),
+  modalUrlLoadBtn: $('modalUrlLoadBtn'),
+  modalYtdlpBox: $('modalYtdlpBox'),
+  closeUrlModalBtn: $('closeUrlModalBtn'),
 };
 
 /* ---------- Formatting & Parsing ---------- */
@@ -184,11 +201,11 @@ async function ensureWasm() {
   return state.splitter;
 }
 
-async function handleFileSelected(file) {
+async function openPreparedFile(file, { previewUrl = null, sourceNote = '' } = {}) {
   if (!file) return;
   revokeExports();
   closePreviewModal();
-  showBanner('Reading MP4 metadata (no full-file copy)...', 'warn');
+  showBanner(sourceNote || 'Reading MP4 metadata (no full-file copy)...', 'warn');
 
   try {
     const splitter = await ensureWasm();
@@ -197,7 +214,13 @@ async function handleFileSelected(file) {
     revokeSourceUrl();
     state.file = file;
     state.info = info;
-    state.fileUrl = URL.createObjectURL(file);
+    if (previewUrl) {
+      state.fileUrl = null;
+      els.videoEl.src = previewUrl;
+    } else {
+      state.fileUrl = URL.createObjectURL(file);
+      els.videoEl.src = state.fileUrl;
+    }
     state.splitPointsMs = [];
     state.excludedKeys.clear();
     state.rangeStartMs = 0;
@@ -205,7 +228,7 @@ async function handleFileSelected(file) {
     state.previewStopAtMs = null;
 
     els.fileName.textContent = file.name;
-    els.fileSize.textContent = formatBytes(file.size);
+    els.fileSize.textContent = file.isRemote ? `${formatBytes(file.size)} (Range)` : formatBytes(file.size);
     els.durTimeLabel.textContent = formatTime(info.durationMs, false);
     els.rangeStartInput.value = formatTime(0, true);
     els.rangeEndInput.value = formatTime(info.durationMs, true);
@@ -214,7 +237,6 @@ async function handleFileSelected(file) {
     els.seekSlider.value = '0';
 
     els.audioOnlyOverlay.classList.toggle('hidden', Boolean(info.videoTrack));
-    els.videoEl.src = state.fileUrl;
     els.videoEl.load();
 
     renderMetaChips(info);
@@ -224,6 +246,8 @@ async function handleFileSelected(file) {
 
     if (info.hasMoofWarning) {
       showBanner('Warning: file also contains moof boxes; only indexed moov samples are split.', 'warn');
+    } else if (file.isRemote) {
+      showBanner('Remote MP4 opened via HTTP Range requests — only cut bytes download on export.', 'ok');
     } else {
       showBanner('');
     }
@@ -232,6 +256,120 @@ async function handleFileSelected(file) {
     console.error(err);
     showBanner(err.message || String(err), 'error');
   }
+}
+
+async function handleFileSelected(file) {
+  await openPreparedFile(file);
+}
+
+async function copyText(text, btn) {
+  const prev = btn ? btn.textContent : '';
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    if (btn) {
+      btn.textContent = 'Copied!';
+      setTimeout(() => { btn.textContent = prev; }, 1400);
+    }
+  } catch {
+    if (btn) btn.textContent = 'Select & Copy';
+  }
+}
+
+function renderYtDlpBox(container, urlStr, { highlighted = false } = {}) {
+  const cmd = buildYtDlpCommand(urlStr);
+  const setupCmd = 'pkg install yt-dlp ffmpeg';
+  container.classList.remove('hidden');
+  container.innerHTML = '';
+
+  const title = document.createElement('div');
+  title.className = highlighted ? 'ytdlp-title' : 'ytdlp-title neutral';
+  title.textContent = highlighted
+    ? 'YouTube links cannot run directly on static GitHub Pages — download locally with yt-dlp, then open the MP4 here:'
+    : 'Optional yt-dlp command (Termux / Desktop) to save a compatible H.264/AAC MP4:';
+
+  const row = document.createElement('div');
+  row.className = 'ytdlp-cmd-row';
+
+  const pre = document.createElement('pre');
+  pre.className = 'ytdlp-cmd';
+  pre.textContent = cmd;
+
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.className = 'btn btn-primary btn-xs';
+  copyBtn.textContent = 'Copy';
+  copyBtn.addEventListener('click', () => copyText(cmd, copyBtn));
+
+  row.appendChild(pre);
+  row.appendChild(copyBtn);
+
+  const tip = document.createElement('p');
+  tip.className = 'ytdlp-tip';
+  tip.textContent = `Android Termux setup: ${setupCmd}. Only download videos you own or have permission to save.`;
+
+  container.appendChild(title);
+  container.appendChild(row);
+  container.appendChild(tip);
+}
+
+async function handleUrlLoad(rawUrl, ytdlpContainer, { closeModalOnSuccess = false } = {}) {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) {
+    showBanner('Paste a direct CORS-enabled .mp4 URL or a YouTube link.', 'warn');
+    return;
+  }
+
+  if (isYouTubeUrl(trimmed)) {
+    renderYtDlpBox(ytdlpContainer, trimmed, { highlighted: true });
+    showBanner('YouTube link detected — copy the yt-dlp command below, download locally, then open the MP4.', 'warn');
+    return;
+  }
+
+  ytdlpContainer.classList.add('hidden');
+  const setStatus = (msg) => showBanner(msg, 'warn');
+
+  try {
+    const opened = await openRemoteMp4(trimmed, setStatus);
+    if (closeModalOnSuccess) closeUrlModal();
+    await openPreparedFile(opened.file, {
+      previewUrl: opened.sourceUrl,
+      sourceNote: opened.mode === 'range'
+        ? 'Reading remote MP4 moov metadata via HTTP Range...'
+        : 'Reading downloaded MP4 metadata...',
+    });
+  } catch (err) {
+    if (err && err.code === 'YOUTUBE_URL') {
+      renderYtDlpBox(ytdlpContainer, err.url, { highlighted: true });
+    }
+    showBanner(err.message || String(err), 'error');
+  }
+}
+
+function openUrlModal() {
+  if (!els.modalUrlInput.value && els.heroUrlInput.value) {
+    els.modalUrlInput.value = els.heroUrlInput.value;
+  }
+  renderYtDlpBox(els.modalYtdlpBox, els.modalUrlInput.value, {
+    highlighted: isYouTubeUrl(els.modalUrlInput.value),
+  });
+  els.urlModal.classList.remove('hidden');
+  els.modalUrlInput.focus();
+}
+
+function closeUrlModal() {
+  els.urlModal.classList.add('hidden');
 }
 
 function renderMetaChips(info) {
@@ -605,18 +743,35 @@ async function runSplit() {
       els.progressText.textContent = `Splitting ${job.name} (${i + 1}/${jobs.length})...`;
       await new Promise((r) => setTimeout(r, 0));
 
-      const out = state.splitter.buildSegment(job.reqStartMs, job.reqEndMs, {
-        startSnapMode: job.startSnapMode,
-        snapEndKeyframe: job.snapEndKeyframe,
-      });
-      const url = URL.createObjectURL(out.blob);
+      let blob;
+      let out;
+      if (state.file.isRemote) {
+        out = state.splitter.buildSegmentRaw(job.reqStartMs, job.reqEndMs, {
+          startSnapMode: job.startSnapMode,
+          snapEndKeyframe: job.snapEndKeyframe,
+        });
+        blob = await assembleRemoteSegment(state.file, out, (loaded, total) => {
+          const frac = total > 0 ? loaded / total : 1;
+          const pct = Math.round(((i + frac) / jobs.length) * 100);
+          els.progressFill.style.width = `${pct}%`;
+          els.progressText.textContent =
+            `Fetching ${job.name}: ${formatBytes(loaded)} / ${formatBytes(total)} (${i + 1}/${jobs.length})`;
+        });
+      } else {
+        out = state.splitter.buildSegment(job.reqStartMs, job.reqEndMs, {
+          startSnapMode: job.startSnapMode,
+          snapEndKeyframe: job.snapEndKeyframe,
+        });
+        blob = out.blob;
+      }
+      const url = URL.createObjectURL(blob);
       state.exports.push({
         name: job.name,
-        blob: out.blob,
+        blob,
         url,
         startMs: out.actualStartMs,
         endMs: out.actualEndMs,
-        size: out.blob.size,
+        size: blob.size,
         elapsedMs: out.elapsedMs,
         copyRanges: out.copyRanges,
       });
@@ -756,7 +911,31 @@ function setEqualSubmode(sub) {
 /* ---------- Event Listeners ---------- */
 
 els.openBtn.addEventListener('click', () => els.fileInput.click());
+els.urlModalBtn.addEventListener('click', openUrlModal);
 els.pickHeroBtn.addEventListener('click', () => els.fileInput.click());
+els.heroUrlBtn.addEventListener('click', () => handleUrlLoad(els.heroUrlInput.value, els.heroYtdlpBox));
+els.heroUrlInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') handleUrlLoad(els.heroUrlInput.value, els.heroYtdlpBox);
+});
+els.heroUrlInput.addEventListener('input', () => {
+  const val = els.heroUrlInput.value.trim();
+  if (isYouTubeUrl(val)) renderYtDlpBox(els.heroYtdlpBox, val, { highlighted: true });
+  else els.heroYtdlpBox.classList.add('hidden');
+});
+els.modalUrlLoadBtn.addEventListener('click', () =>
+  handleUrlLoad(els.modalUrlInput.value, els.modalYtdlpBox, { closeModalOnSuccess: true })
+);
+els.modalUrlInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    handleUrlLoad(els.modalUrlInput.value, els.modalYtdlpBox, { closeModalOnSuccess: true });
+  }
+});
+els.modalUrlInput.addEventListener('input', () => {
+  const val = els.modalUrlInput.value.trim();
+  renderYtDlpBox(els.modalYtdlpBox, val, { highlighted: isYouTubeUrl(val) });
+});
+els.closeUrlModalBtn.addEventListener('click', closeUrlModal);
+els.urlModalBackdrop.addEventListener('click', closeUrlModal);
 els.fileInput.addEventListener('change', () => {
   const file = els.fileInput.files && els.fileInput.files[0];
   if (file) handleFileSelected(file);

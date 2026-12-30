@@ -49,7 +49,7 @@ You can also host the contents of `web/` directly in any existing GitHub Pages r
 
 Because browsers enforce CORS on YouTube, a separate native Android app lives in [android/](android/) (leaving `web/` and GitHub Pages unchanged). It embeds `youtubedl-android` (`0.18.1`, with `yt-dlp` + `ffmpeg`) and reuses [src/mp4split.c](src/mp4split.c) natively via NDK/JNI.
 
-- Built automatically via [`.github/workflows/android-apk.yml`](.github/workflows/android-apk.yml) (`arm64-v8a`).
+- Built automatically via [`.github/workflows/android-apk.yml`](.github/workflows/android-apk.yml) (`arm64-v8a`) and signed with a persistent release PKCS12 keystore stored in GitHub Secrets so future APK versions upgrade cleanly in place.
 - Responsive single-column phone UI and two-column tablet workspace (`layout-sw600dp`) with safe cutout/gesture-bar insets.
 - Supports sharing YouTube/video URLs or local `.mp4` files from any Android app directly into **MP4 Splitter**, updating `yt-dlp` in-app, and saving split clips straight to `Movies/MP4Splitter/` (or `Music/MP4Splitter/`).
 

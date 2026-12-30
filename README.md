@@ -45,6 +45,14 @@ There is **no Python or backend dependency** at runtime — [web/](web/) is 100%
 
 You can also host the contents of `web/` directly in any existing GitHub Pages repository (e.g., as a subfolder like `https://<username>.github.io/mp4splitter/`) — all asset URLs are relative and `mp4split.wasm` resolves via `import.meta.url`.
 
+## Standalone Android APK (with `yt-dlp`, No Browser CORS Limit)
+
+Because browsers enforce CORS on YouTube, a separate native Android app lives in [android/](android/) (leaving `web/` and GitHub Pages unchanged). It embeds `youtubedl-android` (`0.18.1`, with `yt-dlp` + `ffmpeg`) and reuses [src/mp4split.c](src/mp4split.c) natively via NDK/JNI.
+
+- Built automatically via [`.github/workflows/android-apk.yml`](.github/workflows/android-apk.yml) (`arm64-v8a`).
+- Responsive single-column phone UI and two-column tablet workspace (`layout-sw600dp`) with safe cutout/gesture-bar insets.
+- Supports sharing YouTube/video URLs or local `.mp4` files from any Android app directly into **MP4 Splitter**, updating `yt-dlp` in-app, and saving split clips straight to `Movies/MP4Splitter/` (or `Music/MP4Splitter/`).
+
 ## Build & Test (Optional — Only When Modifying C Source)
 
 ```bash

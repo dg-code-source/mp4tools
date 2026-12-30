@@ -27,7 +27,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
+import android.graphics.drawable.GradientDrawable
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.tabs.TabLayout
@@ -162,6 +165,13 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        val rootContent = findViewById<View>(R.id.rootContent)
+        val basePad = resources.getDimensionPixelSize(R.dimen.screen_pad)
+        ViewCompat.setOnApplyWindowInsetsListener(rootContent) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(basePad + bars.left, basePad + bars.top, basePad + bars.right, basePad + bars.bottom)
+            insets
+        }
         bindViews()
         wireListeners()
         renderQuickChips()
@@ -800,8 +810,8 @@ class MainActivity : AppCompatActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(ContextCompat.getColor(context, R.color.surface2))
-                setPadding(dp(8), dp(6), dp(8), dp(6))
+                setBackgroundResource(R.drawable.bg_item)
+                setPadding(dp(8), dp(8), dp(8), dp(8))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -979,8 +989,8 @@ class MainActivity : AppCompatActivity() {
         for (clip in clips) {
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(ContextCompat.getColor(context, R.color.surface2))
-                setPadding(dp(10), dp(10), dp(10), dp(10))
+                setBackgroundResource(R.drawable.bg_item)
+                setPadding(dp(12), dp(12), dp(12), dp(12))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1059,7 +1069,17 @@ class MainActivity : AppCompatActivity() {
             BannerType.WARN -> Color.parseColor("#382E12")
             BannerType.ERROR -> Color.parseColor("#3C1818")
         }
-        statusBanner.setBackgroundColor(bg)
+        val stroke = when (type) {
+            BannerType.OK -> Color.parseColor("#22C55E")
+            BannerType.WARN -> Color.parseColor("#FBBF24")
+            BannerType.ERROR -> Color.parseColor("#F87171")
+        }
+        statusBanner.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(10).toFloat()
+            setColor(bg)
+            setStroke(dp(1), stroke)
+        }
         statusBanner.visibility = View.VISIBLE
     }
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="screen_pad">24dp</dimen>
+    <dimen name="card_pad">18dp</dimen>
+    <dimen name="player_height">320dp</dimen>
+    <dimen name="title_size">22sp</dimen>
+</resources>

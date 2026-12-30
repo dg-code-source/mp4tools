@@ -57,14 +57,15 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: android-v1.0.0
-          name: MP4 Splitter Android APK v1.0.0
+          tag_name: android-v1.0.1
+          name: MP4 Splitter Android APK v1.0.1
           body: |
             Installable Android APK (`arm64-v8a`) built from `android/` reusing `src/mp4split.c` via NDK/JNI.
 
             - Direct video URL download via bundled `yt-dlp` + `ffmpeg` (`youtubedl-android` 0.18.1) — no browser CORS restriction
             - In-app **Update yt-dlp** button
             - Lossless native C MP4 splitter (Split Points, Time Range, Equal Parts)
+            - Responsive phone layout + two-column tablet layout (`sw600dp`) with safe edge-to-edge inset padding
             - Share Sheet receiver for both video URLs and local MP4 files
             - Exports directly to `Movies/MP4Splitter/` (or `Music/MP4Splitter/` for audio-only)
 

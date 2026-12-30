@@ -1,16 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootScroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg"
+    android:clipToPadding="false"
     android:fillViewport="true">
 
     <LinearLayout
+        android:id="@+id/rootContent"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="14dp">
+        android:padding="@dimen/screen_pad">
 
         <!-- Header -->
         <LinearLayout
@@ -21,8 +24,8 @@
             android:paddingBottom="12dp">
 
             <ImageView
-                android:layout_width="38dp"
-                android:layout_height="38dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:contentDescription="@string/app_name"
                 android:src="@drawable/ic_launcher" />
 
@@ -38,7 +41,7 @@
                     android:layout_height="wrap_content"
                     android:text="MP4 Splitter"
                     android:textColor="@color/text_primary"
-                    android:textSize="18sp"
+                    android:textSize="@dimen/title_size"
                     android:textStyle="bold" />
 
                 <TextView
@@ -53,7 +56,7 @@
                 android:id="@+id/updateYtdlpBtn"
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="wrap_content"
-                android:layout_height="40dp"
+                android:layout_height="42dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:paddingHorizontal="12dp"
@@ -61,6 +64,7 @@
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textSize="12sp"
+                app:cornerRadius="10dp"
                 app:strokeColor="@color/border" />
         </LinearLayout>
 
@@ -70,8 +74,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="10dp"
-            android:background="@color/surface2"
-            android:padding="10dp"
+            android:background="@drawable/bg_banner"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="10dp"
             android:textColor="@color/text_primary"
             android:textSize="13sp"
             android:visibility="gone" />
@@ -90,7 +95,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="14dp">
+                android:padding="@dimen/card_pad">
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -110,9 +115,9 @@
                     <EditText
                         android:id="@+id/urlInput"
                         android:layout_width="0dp"
-                        android:layout_height="46dp"
+                        android:layout_height="48dp"
                         android:layout_weight="1"
-                        android:background="@color/surface2"
+                        android:background="@drawable/bg_input"
                         android:hint="Paste YouTube or video URL..."
                         android:imeOptions="actionGo"
                         android:inputType="textUri"
@@ -125,12 +130,15 @@
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/downloadBtn"
                         android:layout_width="wrap_content"
-                        android:layout_height="46dp"
+                        android:layout_height="48dp"
                         android:layout_marginStart="8dp"
                         android:backgroundTint="@color/primary"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
                         android:text="Download"
                         android:textAllCaps="false"
-                        android:textColor="#FFFFFF" />
+                        android:textColor="#FFFFFF"
+                        app:cornerRadius="10dp" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -171,7 +179,7 @@
                             android:id="@+id/cancelDlBtn"
                             style="@style/Widget.Material3.Button.TextButton"
                             android:layout_width="wrap_content"
-                            android:layout_height="36dp"
+                            android:layout_height="38dp"
                             android:text="Cancel"
                             android:textAllCaps="false"
                             android:textColor="@color/danger" />
@@ -182,20 +190,23 @@
                     android:id="@+id/pickFileBtn"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="match_parent"
-                    android:layout_height="46dp"
+                    android:layout_height="48dp"
                     android:layout_marginTop="10dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
                     android:text="Pick Local MP4 / M4A / MOV"
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary"
+                    app:cornerRadius="10dp"
                     app:strokeColor="@color/border" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="8dp"
                     android:text="Tip: Share a YouTube link or MP4 directly to MP4 Splitter from any app. Only download content you own or have permission to save."
                     android:textColor="@color/text_muted"
-                    android:textSize="11sp" />
+                    android:textSize="11.5sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -215,7 +226,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="14dp">
+                android:padding="@dimen/card_pad">
 
                 <TextView
                     android:id="@+id/fileNameText"
@@ -231,13 +242,13 @@
                     android:id="@+id/metaSummaryText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="8dp"
+                    android:layout_marginBottom="10dp"
                     android:textColor="@color/text_muted"
                     android:textSize="12sp" />
 
                 <FrameLayout
                     android:layout_width="match_parent"
-                    android:layout_height="220dp"
+                    android:layout_height="@dimen/player_height"
                     android:background="#000000">
 
                     <VideoView
@@ -261,7 +272,8 @@
                     android:id="@+id/seekBar"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="10dp"
+                    android:minHeight="32dp"
                     android:progressTint="@color/primary"
                     android:thumbTint="#FFFFFF" />
 
@@ -293,14 +305,14 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/playPauseBtn"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="44dp"
                         android:layout_weight="1.2"
                         android:backgroundTint="@color/primary"
                         android:insetTop="0dp"
@@ -309,14 +321,15 @@
                         android:text="Play"
                         android:textAllCaps="false"
                         android:textColor="#FFFFFF"
-                        android:textSize="12sp" />
+                        android:textSize="12sp"
+                        app:cornerRadius="10dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/prevKfBtn"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
-                        android:layout_marginStart="4dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="5dp"
                         android:layout_weight="1"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
@@ -325,14 +338,15 @@
                         android:textAllCaps="false"
                         android:textColor="@color/text_primary"
                         android:textSize="11sp"
+                        app:cornerRadius="10dp"
                         app:strokeColor="@color/border" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/back1sBtn"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
-                        android:layout_marginStart="4dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="5dp"
                         android:layout_weight="0.85"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
@@ -341,14 +355,15 @@
                         android:textAllCaps="false"
                         android:textColor="@color/text_primary"
                         android:textSize="11sp"
+                        app:cornerRadius="10dp"
                         app:strokeColor="@color/border" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/fwd1sBtn"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
-                        android:layout_marginStart="4dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="5dp"
                         android:layout_weight="0.85"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
@@ -357,14 +372,15 @@
                         android:textAllCaps="false"
                         android:textColor="@color/text_primary"
                         android:textSize="11sp"
+                        app:cornerRadius="10dp"
                         app:strokeColor="@color/border" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/nextKfBtn"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
-                        android:layout_marginStart="4dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="5dp"
                         android:layout_weight="1"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
@@ -373,6 +389,7 @@
                         android:textAllCaps="false"
                         android:textColor="@color/text_primary"
                         android:textSize="11sp"
+                        app:cornerRadius="10dp"
                         app:strokeColor="@color/border" />
                 </LinearLayout>
 
@@ -380,8 +397,9 @@
                     android:id="@+id/kfSnapSwitch"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="10dp"
                     android:checked="true"
+                    android:minHeight="40dp"
                     android:text="  Snap seek &amp; splits to keyframes"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp" />
@@ -404,14 +422,16 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="14dp">
+                android:padding="@dimen/card_pad">
 
                 <com.google.android.material.tabs.TabLayout
                     android:id="@+id/modeTabs"
                     android:layout_width="match_parent"
                     android:layout_height="44dp"
-                    android:background="@color/bg"
+                    android:background="@drawable/bg_banner"
+                    app:tabGravity="fill"
                     app:tabIndicatorColor="@color/primary"
+                    app:tabMode="fixed"
                     app:tabSelectedTextColor="@color/text_primary"
                     app:tabTextColor="@color/text_muted">
 
@@ -442,22 +462,28 @@
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/addPointBtn"
                         android:layout_width="0dp"
-                        android:layout_height="44dp"
+                        android:layout_height="46dp"
                         android:layout_weight="1"
                         android:backgroundTint="@color/primary"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
                         android:text="+ Add Split Point"
                         android:textAllCaps="false"
-                        android:textColor="#FFFFFF" />
+                        android:textColor="#FFFFFF"
+                        app:cornerRadius="10dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/clearPointsBtn"
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
-                        android:layout_height="44dp"
+                        android:layout_height="46dp"
                         android:layout_marginStart="8dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
                         android:text="Clear All"
                         android:textAllCaps="false"
                         android:textColor="@color/text_primary"
+                        app:cornerRadius="10dp"
                         app:strokeColor="@color/border" />
                 </LinearLayout>
 
@@ -490,18 +516,21 @@
                             android:id="@+id/setStartBtn"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="wrap_content"
-                            android:layout_height="38dp"
+                            android:layout_height="42dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
                             android:text="Use Current"
                             android:textAllCaps="false"
                             android:textColor="@color/text_primary"
                             android:textSize="12sp"
+                            app:cornerRadius="10dp"
                             app:strokeColor="@color/border" />
                     </LinearLayout>
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="8dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
@@ -519,11 +548,14 @@
                             android:id="@+id/setEndBtn"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="wrap_content"
-                            android:layout_height="38dp"
+                            android:layout_height="42dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
                             android:text="Use Current"
                             android:textAllCaps="false"
                             android:textColor="@color/text_primary"
                             android:textSize="12sp"
+                            app:cornerRadius="10dp"
                             app:strokeColor="@color/border" />
                     </LinearLayout>
 
@@ -531,7 +563,8 @@
                         android:id="@+id/snapEndCheck"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
+                        android:layout_marginTop="6dp"
+                        android:minHeight="44dp"
                         android:text="Snap end to nearest keyframe"
                         android:textColor="@color/text_primary"
                         android:textSize="13sp" />
@@ -541,8 +574,8 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:background="@color/surface2"
-                        android:padding="8dp"
+                        android:background="@drawable/bg_item"
+                        android:padding="10dp"
                         android:textColor="@color/text_muted"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -567,6 +600,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:checked="true"
+                            android:minHeight="44dp"
                             android:text="By Parts"
                             android:textColor="@color/text_primary" />
 
@@ -575,6 +609,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="16dp"
+                            android:minHeight="44dp"
                             android:text="By Seconds"
                             android:textColor="@color/text_primary" />
                     </RadioGroup>
@@ -589,8 +624,8 @@
                         <EditText
                             android:id="@+id/equalValueInput"
                             android:layout_width="96dp"
-                            android:layout_height="44dp"
-                            android:background="@color/surface2"
+                            android:layout_height="46dp"
+                            android:background="@drawable/bg_input"
                             android:inputType="number"
                             android:paddingHorizontal="12dp"
                             android:text="2"
@@ -599,13 +634,16 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/generateEqualBtn"
                             android:layout_width="0dp"
-                            android:layout_height="44dp"
+                            android:layout_height="46dp"
                             android:layout_marginStart="8dp"
                             android:layout_weight="1"
                             android:backgroundTint="@color/primary"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
                             android:text="Generate Parts"
                             android:textAllCaps="false"
-                            android:textColor="#FFFFFF" />
+                            android:textColor="#FFFFFF"
+                            app:cornerRadius="10dp" />
                     </LinearLayout>
 
                     <HorizontalScrollView
@@ -649,14 +687,17 @@
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/splitExportBtn"
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
+                    android:layout_height="50dp"
                     android:layout_marginTop="14dp"
                     android:backgroundTint="@color/accent"
                     android:enabled="false"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
                     android:text="Start Splitting"
                     android:textAllCaps="false"
                     android:textColor="@color/accent_dark"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    app:cornerRadius="10dp" />
 
                 <ProgressBar
                     android:id="@+id/splitProgressBar"
@@ -687,7 +728,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="14dp">
+                android:padding="@dimen/card_pad">
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -701,7 +742,7 @@
                     android:id="@+id/resultsSummaryText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="8dp"
+                    android:layout_marginBottom="10dp"
                     android:textColor="@color/text_muted"
                     android:textSize="12sp" />
 

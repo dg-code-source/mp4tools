@@ -959,14 +959,59 @@ function renderResults(totalMs) {
     const dur = item.endMs - item.startMs;
     const card = document.createElement('div');
     card.className = 'result-item';
-    card.innerHTML = `
-      <div class="result-name">${escapeHtml(item.name)}</div>
-      <div class="result-meta">
-        ${formatTime(item.startMs, false)} → ${formatTime(item.endMs, false)}
-        (${formatTime(dur, false)}) • ${formatBytes(item.size)}
-        • ${item.copyRanges} ${item.copyRanges === 1 ? 'slice' : 'slices'}
-      </div>
-    `;
+
+    const nameEl = document.createElement('div');
+    nameEl.className = 'result-name';
+    nameEl.textContent = item.name;
+
+    const renameRow = document.createElement('div');
+    renameRow.className = 'result-rename-row hidden';
+    const renameInput = document.createElement('input');
+    renameInput.type = 'text';
+    renameInput.className = 'input';
+    const saveRenameBtn = document.createElement('button');
+    saveRenameBtn.type = 'button';
+    saveRenameBtn.className = 'btn btn-primary btn-xs';
+    saveRenameBtn.textContent = 'Save';
+    const cancelRenameBtn = document.createElement('button');
+    cancelRenameBtn.type = 'button';
+    cancelRenameBtn.className = 'btn btn-secondary btn-xs';
+    cancelRenameBtn.textContent = 'Cancel';
+
+    const applyRename = () => {
+      const ext = getOutputExt(item.name);
+      const raw = renameInput.value.trim().replace(/[\\/:*?"<>|]/g, '_');
+      if (!raw) {
+        showBanner('Filename cannot be empty.', 'warn');
+        return;
+      }
+      const next = raw.toLowerCase().endsWith(`.${ext}`) ? raw : `${raw}.${ext}`;
+      item.name = next;
+      nameEl.textContent = next;
+      renameRow.classList.add('hidden');
+      nameEl.classList.remove('hidden');
+      showBanner(`Renamed clip to ${next}`, 'ok');
+    };
+    saveRenameBtn.addEventListener('click', applyRename);
+    renameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') applyRename();
+      if (e.key === 'Escape') {
+        renameRow.classList.add('hidden');
+        nameEl.classList.remove('hidden');
+      }
+    });
+    cancelRenameBtn.addEventListener('click', () => {
+      renameRow.classList.add('hidden');
+      nameEl.classList.remove('hidden');
+    });
+    renameRow.appendChild(renameInput);
+    renameRow.appendChild(saveRenameBtn);
+    renameRow.appendChild(cancelRenameBtn);
+
+    const metaEl = document.createElement('div');
+    metaEl.className = 'result-meta';
+    metaEl.textContent =
+      `${formatTime(item.startMs, false)} → ${formatTime(item.endMs, false)} (${formatTime(dur, false)}) • ${formatBytes(item.size)} • ${item.copyRanges} ${item.copyRanges === 1 ? 'slice' : 'slices'}`;
 
     const actions = document.createElement('div');
     actions.className = 'result-actions';
@@ -977,6 +1022,18 @@ function renderResults(totalMs) {
     previewBtn.textContent = 'Preview';
     previewBtn.addEventListener('click', () => openPreviewModal(item));
 
+    const renameBtn = document.createElement('button');
+    renameBtn.type = 'button';
+    renameBtn.className = 'btn btn-secondary btn-sm';
+    renameBtn.textContent = 'Rename';
+    renameBtn.addEventListener('click', () => {
+      renameInput.value = stripExtension(item.name);
+      nameEl.classList.add('hidden');
+      renameRow.classList.remove('hidden');
+      renameInput.focus();
+      renameInput.select();
+    });
+
     const dlBtn = document.createElement('button');
     dlBtn.type = 'button';
     dlBtn.className = 'btn btn-primary btn-sm';
@@ -984,6 +1041,7 @@ function renderResults(totalMs) {
     dlBtn.addEventListener('click', () => triggerDownload(item));
 
     actions.appendChild(previewBtn);
+    actions.appendChild(renameBtn);
     if (canShareFiles(item)) {
       const shareBtn = document.createElement('button');
       shareBtn.type = 'button';
@@ -992,7 +1050,7 @@ function renderResults(totalMs) {
       shareBtn.addEventListener('click', async () => {
         try {
           const f = new File([item.blob], item.name, { type: 'video/mp4' });
-          await navigator.share({ files: [f], title: item.name });
+          await navigator.share({ files: [f], title: stripExtension(item.name) });
         } catch (err) {
           if (err && err.name !== 'AbortError') showBanner(`Share failed: ${err.message}`, 'warn');
         }
@@ -1000,6 +1058,32 @@ function renderResults(totalMs) {
       actions.appendChild(shareBtn);
     }
     actions.appendChild(dlBtn);
+
+    if (state.info && state.info.videoTrack) {
+      const ytBtn = document.createElement('button');
+      ytBtn.type = 'button';
+      ytBtn.className = 'btn btn-youtube btn-sm';
+      ytBtn.textContent = 'Upload to YouTube';
+      ytBtn.addEventListener('click', async () => {
+        if (canShareFiles(item)) {
+          try {
+            const f = new File([item.blob], item.name, { type: 'video/mp4' });
+            await navigator.share({ files: [f], title: stripExtension(item.name) });
+            return;
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+          }
+        }
+        triggerDownload(item);
+        window.open('https://studio.youtube.com/', '_blank', 'noopener,noreferrer');
+        showBanner('Clip downloaded — select it in YouTube Studio to upload.', 'ok');
+      });
+      actions.appendChild(ytBtn);
+    }
+
+    card.appendChild(nameEl);
+    card.appendChild(renameRow);
+    card.appendChild(metaEl);
     card.appendChild(actions);
     els.resultsList.appendChild(card);
   }

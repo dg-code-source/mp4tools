@@ -75,19 +75,19 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: android-v1.0.4
-          name: MP4 Splitter Android APK v1.0.4
+          tag_name: android-v1.0.5
+          name: MP4 Splitter Android APK v1.0.5
           body: |
             Installable Android APK (`arm64-v8a`) built from `android/` reusing `src/mp4split.c` via NDK/JNI.
 
-            - **New in v1.0.4:**
-              - **Arbitrary split points with NO re-encoding** (default when **Snap seek & splits to keyframes** is off): uses ISO BMFF `elst` edit lists so players start and stop at your exact requested timestamps cleanly without re-encoding. *(Turn on **Snap to keyframes** for smallest zero-overhead files.)*
-              - **Typed split point input with intelligent time parsing:** type `1:23`, `1:23.5`, `90`, `1m30s`, `1 23`, or compact digits like `130` (`→ 1:30.000`, with a one-tap alternate chip `Use 2:10.000 (130s)` when ambiguous!).
-            - **Persistent release signing:** Upgrades cleanly in place over `v1.0.2` / `v1.0.3` (same SHA-256 certificate).
+            - **New in v1.0.5:**
+              - **Rename clips after split:** Tap **Rename** on any exported clip or MP3 to rename it directly in `Movies/MP4Splitter/` or `Music/MP4Splitter/` (keeps extension automatically).
+              - **Upload to YouTube:** Tap **Upload to YouTube** on any exported video clip to send the video + renamed title straight to the official YouTube app (no Google Cloud/OAuth setup or API quota limit; falls back to Android Share Sheet if YouTube isn't installed).
+            - **Arbitrary split points with NO re-encoding** (`elst` edit lists when **Snap to keyframes** is off)
+            - **Typed split point input with intelligent time parsing** (`1:23`, `1:23.5`, `90`, `1m30s`, `1 23`, `130 → 1:30`)
+            - **Persistent release signing:** Upgrades cleanly in place over `v1.0.2`–`v1.0.4` (same SHA-256 certificate).
             - **Audio (MP3)** & **Video (MP4)** download via bundled `yt-dlp` + `ffmpeg` (`youtubedl-android` 0.18.1)
-            - In-app **Update yt-dlp** button
-            - Responsive phone layout + two-column tablet layout (`sw600dp`)
-            - Share Sheet receiver for video URLs and local MP4 files
+            - In-app **Update yt-dlp** button & responsive phone/tablet layouts (`sw600dp`)
 
-            Only download content you own or have permission to save.
+            Only download/upload content you own or have permission to use.
           files: dist-apk/mp4splitter-arm64-v8a.apk

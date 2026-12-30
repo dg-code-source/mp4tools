@@ -26,6 +26,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.VideoView
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
@@ -65,8 +66,8 @@ class MainActivity : AppCompatActivity() {
     )
 
     private data class ExportedClip(
-        val name: String,
-        val uri: Uri?,
+        var name: String,
+        var uri: Uri?,
         val mimeType: String,
         val startMs: Double,
         val endMs: Double,
@@ -1170,7 +1171,7 @@ class MainActivity : AppCompatActivity() {
             )
             layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) }
             insetTop = 0; insetBottom = 0
-            isEnabled = clip.uri != null && clip.uri.scheme == "content"
+            isEnabled = clip.uri != null && clip.uri!!.scheme == "content"
             setOnClickListener {
                 val viewIntent = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(clip.uri, clip.mimeType)
@@ -1178,6 +1179,20 @@ class MainActivity : AppCompatActivity() {
                 }
                 runCatching { startActivity(viewIntent) }
             }
+        }
+        val renameBtn = MaterialButton(
+            this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
+        ).apply {
+            text = "Rename"
+            isAllCaps = false
+            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+            strokeColor = android.content.res.ColorStateList.valueOf(
+                ContextCompat.getColor(context, R.color.border)
+            )
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) }
+            insetTop = 0; insetBottom = 0
+            isEnabled = clip.uri != null
+            setOnClickListener { showRenameDialog(clip, title) }
         }
         val shareBtn = MaterialButton(this).apply {
             text = "Share"
@@ -1188,22 +1203,159 @@ class MainActivity : AppCompatActivity() {
             )
             layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
             insetTop = 0; insetBottom = 0
-            isEnabled = clip.uri != null && clip.uri.scheme == "content"
+            isEnabled = clip.uri != null && clip.uri!!.scheme == "content"
             setOnClickListener {
+                val shareTitle = clip.name.substringBeforeLast('.')
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                     type = clip.mimeType
                     putExtra(Intent.EXTRA_STREAM, clip.uri)
+                    putExtra(Intent.EXTRA_SUBJECT, shareTitle)
+                    putExtra(Intent.EXTRA_TITLE, shareTitle)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 runCatching { startActivity(Intent.createChooser(shareIntent, "Share file")) }
             }
         }
         btns.addView(playBtn)
+        btns.addView(renameBtn)
         btns.addView(shareBtn)
         box.addView(title)
         box.addView(meta)
         box.addView(btns)
+
+        if (clip.mimeType.startsWith("video/") && clip.uri != null && clip.uri!!.scheme == "content") {
+            val ytBtn = MaterialButton(this).apply {
+                text = "Upload to YouTube"
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                backgroundTintList = android.content.res.ColorStateList.valueOf(
+                    Color.parseColor("#CC0000")
+                )
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(40)
+                ).apply { topMargin = dp(6) }
+                insetTop = 0; insetBottom = 0
+                cornerRadius = dp(10)
+                setOnClickListener { launchYouTubeUpload(clip) }
+            }
+            box.addView(ytBtn)
+        }
+
         resultsListContainer.addView(box)
+    }
+
+    private fun showRenameDialog(clip: ExportedClip, titleView: TextView) {
+        val ext = clip.name.substringAfterLast('.', "")
+        val currentBase = if (ext.isNotEmpty()) clip.name.substringBeforeLast('.') else clip.name
+        val input = EditText(this).apply {
+            setText(currentBase)
+            setSelection(currentBase.length)
+            setSingleLine(true)
+            hint = "New name"
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        AlertDialog.Builder(this)
+            .setTitle(if (ext.isNotEmpty()) "Rename (keeps .$ext)" else "Rename file")
+            .setView(input)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Rename") { _, _ ->
+                val raw = input.text.toString().trim()
+                    .replace(Regex("""[\\/:*?"<>|]"""), "_")
+                if (raw.isEmpty()) {
+                    showBanner("Filename cannot be empty.", BannerType.WARN)
+                    return@setPositiveButton
+                }
+                val newName = if (ext.isNotEmpty() && !raw.endsWith(".$ext", ignoreCase = true)) {
+                    "$raw.$ext"
+                } else {
+                    raw
+                }
+                if (newName == clip.name) return@setPositiveButton
+                renameExportedClip(clip, newName, titleView)
+            }
+            .show()
+    }
+
+    private fun renameExportedClip(clip: ExportedClip, newName: String, titleView: TextView) {
+        val uri = clip.uri ?: return
+        lifecycleScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                try {
+                    if (uri.scheme == "content") {
+                        val values = ContentValues().apply {
+                            put(MediaStore.MediaColumns.DISPLAY_NAME, newName)
+                        }
+                        val updated = contentResolver.update(uri, values, null, null)
+                        if (updated <= 0) {
+                            return@withContext Result.failure<Pair<Uri, String>>(
+                                IllegalStateException("System could not rename the file.")
+                            )
+                        }
+                        val actualName = queryDisplayName(uri) ?: newName
+                        Result.success(Pair(uri, actualName))
+                    } else {
+                        val oldFile = File(uri.path ?: return@withContext Result.failure(
+                            IllegalStateException("Invalid file path.")
+                        ))
+                        val newFile = File(oldFile.parentFile, newName)
+                        if (newFile.exists()) {
+                            return@withContext Result.failure(
+                                IllegalStateException("A file named $newName already exists.")
+                            )
+                        }
+                        if (!oldFile.renameTo(newFile)) {
+                            return@withContext Result.failure(
+                                IllegalStateException("Could not rename file on storage.")
+                            )
+                        }
+                        Result.success(Pair(Uri.fromFile(newFile), newFile.name))
+                    }
+                } catch (t: Throwable) {
+                    Result.failure(t)
+                }
+            }
+            res.onSuccess { (newUri, actualName) ->
+                clip.uri = newUri
+                clip.name = actualName
+                titleView.text = actualName
+                showBanner("Renamed to $actualName", BannerType.OK)
+            }.onFailure { err ->
+                showBanner("Rename failed: ${err.message}", BannerType.ERROR)
+            }
+        }
+    }
+
+    private fun launchYouTubeUpload(clip: ExportedClip) {
+        val uri = clip.uri ?: return
+        val videoTitle = clip.name.substringBeforeLast('.')
+        val ytIntent = Intent(Intent.ACTION_SEND).apply {
+            type = clip.mimeType
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TITLE, videoTitle)
+            putExtra(Intent.EXTRA_SUBJECT, videoTitle)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            setPackage("com.google.android.youtube")
+        }
+        try {
+            if (ytIntent.resolveActivity(packageManager) != null) {
+                startActivity(ytIntent)
+                return
+            }
+        } catch (_: Throwable) {
+            // Fall through to chooser
+        }
+        val chooser = Intent(Intent.ACTION_SEND).apply {
+            type = clip.mimeType
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TITLE, videoTitle)
+            putExtra(Intent.EXTRA_SUBJECT, videoTitle)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching {
+            startActivity(Intent.createChooser(chooser, "Select YouTube to upload"))
+        }.onFailure { err ->
+            showBanner("Could not open YouTube upload: ${err.message}", BannerType.ERROR)
+        }
     }
 
     private enum class BannerType { OK, WARN, ERROR }

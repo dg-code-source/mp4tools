@@ -791,3 +791,21 @@ html, body {
   cursor: pointer;
   padding: 2px 4px;
 }
+.btn-youtube {
+  background: #cc0000;
+  color: #fff;
+}
+.btn-youtube:hover:not(:disabled) { background: #e01a1a; }
+.result-rename-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.result-rename-row .input {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 0.85rem;
+}

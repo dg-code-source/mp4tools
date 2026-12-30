@@ -46,6 +46,7 @@ import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -100,8 +101,14 @@ class MainActivity : AppCompatActivity() {
         QualityOption("96 kbps", "96K")
     )
 
+    private var activeVideoOptions: List<QualityOption> = videoQualities
+    private var activeMp3Options: List<QualityOption> = mp3Qualities
+    private var analyzedUrl: String? = null
+
     private lateinit var urlInput: EditText
+    private lateinit var analyzeBtn: MaterialButton
     private lateinit var downloadBtn: MaterialButton
+    private lateinit var analyzedInfoText: TextView
     private lateinit var dlFormatGroup: RadioGroup
     private lateinit var rbFormatMp3: RadioButton
     private lateinit var videoQualityRow: LinearLayout
@@ -264,7 +271,9 @@ class MainActivity : AppCompatActivity() {
         statusBanner = findViewById(R.id.statusBanner)
         updateYtdlpBtn = findViewById(R.id.updateYtdlpBtn)
         urlInput = findViewById(R.id.urlInput)
+        analyzeBtn = findViewById(R.id.analyzeBtn)
         downloadBtn = findViewById(R.id.downloadBtn)
+        analyzedInfoText = findViewById(R.id.analyzedInfoText)
         dlFormatGroup = findViewById(R.id.dlFormatGroup)
         rbFormatMp3 = findViewById(R.id.rbFormatMp3)
         videoQualityRow = findViewById(R.id.videoQualityRow)
@@ -330,32 +339,61 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupQualitySpinners() {
         val prefs = getSharedPreferences("mp4splitter_prefs", MODE_PRIVATE)
-        videoQualitySpinner.adapter = ArrayAdapter(
-            this, android.R.layout.simple_spinner_item, videoQualities.map { it.label }
-        ).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
-        videoQualitySpinner.setSelection(prefs.getInt("video_quality_idx", 0).coerceIn(0, videoQualities.lastIndex))
+        applyVideoOptions(videoQualities, prefs.getInt("video_quality_idx", 0))
         videoQualitySpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
-                prefs.edit().putInt("video_quality_idx", pos).apply()
+                if (analyzedUrl == null) prefs.edit().putInt("video_quality_idx", pos).apply()
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
-        mp3QualitySpinner.adapter = ArrayAdapter(
-            this, android.R.layout.simple_spinner_item, mp3Qualities.map { it.label }
-        ).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
-        mp3QualitySpinner.setSelection(prefs.getInt("mp3_quality_idx", 0).coerceIn(0, mp3Qualities.lastIndex))
+        applyMp3Options(mp3Qualities, prefs.getInt("mp3_quality_idx", 0))
         mp3QualitySpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
-                prefs.edit().putInt("mp3_quality_idx", pos).apply()
+                if (analyzedUrl == null) prefs.edit().putInt("mp3_quality_idx", pos).apply()
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
     }
 
+    private fun applyVideoOptions(options: List<QualityOption>, selectIdx: Int) {
+        activeVideoOptions = options
+        videoQualitySpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_item, options.map { it.label }
+        ).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        videoQualitySpinner.setSelection(selectIdx.coerceIn(0, options.lastIndex))
+    }
+
+    private fun applyMp3Options(options: List<QualityOption>, selectIdx: Int) {
+        activeMp3Options = options
+        mp3QualitySpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_item, options.map { it.label }
+        ).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        mp3QualitySpinner.setSelection(selectIdx.coerceIn(0, options.lastIndex))
+    }
+
+    private fun resetAnalyzedFormats() {
+        if (analyzedUrl == null) return
+        analyzedUrl = null
+        analyzedInfoText.visibility = View.GONE
+        val prefs = getSharedPreferences("mp4splitter_prefs", MODE_PRIVATE)
+        applyVideoOptions(videoQualities, prefs.getInt("video_quality_idx", 0))
+        applyMp3Options(mp3Qualities, prefs.getInt("mp3_quality_idx", 0))
+    }
+
     private fun wireListeners() {
         updateYtdlpBtn.setOnClickListener { runUpdateYtDlp() }
+        analyzeBtn.setOnClickListener { analyzeVideoUrl(urlInput.text.toString()) }
         downloadBtn.setOnClickListener { startUrlDownload(urlInput.text.toString()) }
+        urlInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (analyzedUrl != null && s?.toString()?.trim() != analyzedUrl) {
+                    resetAnalyzedFormats()
+                }
+            }
+        })
         dlFormatGroup.setOnCheckedChangeListener { _, _ ->
             val mp3 = rbFormatMp3.isChecked
             videoQualityRow.visibility = if (mp3) View.GONE else View.VISIBLE
@@ -499,7 +537,7 @@ class MainActivity : AppCompatActivity() {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
             val urlMatch = Regex("""https?://\S+""").find(sharedText)?.value ?: sharedText.trim()
             urlInput.setText(urlMatch)
-            showBanner("URL received — tap Download to fetch and split.", BannerType.OK)
+            showBanner("URL received — tap Analyze to list qualities or Download directly.", BannerType.OK)
         } else if (mime.startsWith("video/") || mime == "audio/mp4") {
             val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
@@ -543,6 +581,211 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private data class AnalyzedResult(
+        val title: String,
+        val uploader: String,
+        val durationSec: Double,
+        val videoOptions: List<QualityOption>,
+        val mp3Options: List<QualityOption>,
+        val videoCount: Int,
+        val audioCount: Int
+    )
+
+    private fun analyzeVideoUrl(rawUrl: String) {
+        val url = rawUrl.trim()
+        if (url.isEmpty() || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+            showBanner("Enter a valid http:// or https:// video URL first.", BannerType.WARN)
+            return
+        }
+        if (!Mp4SplitterApp.ytDlReady) {
+            showBanner("yt-dlp is not ready: ${Mp4SplitterApp.initError}", BannerType.ERROR)
+            return
+        }
+        if (isDownloading) return
+
+        isDownloading = true
+        analyzeBtn.isEnabled = false
+        downloadBtn.isEnabled = false
+        dlProgressWrap.visibility = View.VISIBLE
+        dlProgressBar.isIndeterminate = true
+        dlProgressText.text = "Analyzing available formats..."
+        hideBanner()
+
+        val processId = "info_${System.currentTimeMillis()}"
+        activeProcessId = processId
+
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    val req = YoutubeDLRequest(url).apply {
+                        addOption("--no-playlist")
+                        addOption("--skip-download")
+                        addOption("--no-warnings")
+                        addOption("-J")
+                    }
+                    val resp = YoutubeDL.getInstance().execute(req, processId)
+                    val out = resp.out
+                    val startIdx = out.indexOf('{')
+                    if (startIdx < 0) {
+                        return@withContext Result.failure<AnalyzedResult>(
+                            IllegalStateException("Could not parse video metadata JSON.")
+                        )
+                    }
+                    Result.success(parseAnalyzedJson(JSONObject(out.substring(startIdx))))
+                } catch (t: Throwable) {
+                    Result.failure(t)
+                }
+            }
+
+            isDownloading = false
+            activeProcessId = null
+            analyzeBtn.isEnabled = true
+            downloadBtn.isEnabled = true
+            dlProgressWrap.visibility = View.GONE
+
+            result.onSuccess { info ->
+                analyzedUrl = url
+                val durStr = if (info.durationSec > 0) formatTime(info.durationSec * 1000.0) else "unknown duration"
+                val byStr = if (info.uploader.isNotBlank()) " • ${info.uploader}" else ""
+                analyzedInfoText.text =
+                    "${info.title}\n$durStr$byStr • ${info.videoCount} video quality option(s), ${info.audioCount} audio stream(s)"
+                analyzedInfoText.visibility = View.VISIBLE
+                applyVideoOptions(info.videoOptions, 0)
+                applyMp3Options(info.mp3Options, 0)
+                showBanner("Found ${info.videoCount} video quality option(s) — pick one and tap Download.", BannerType.OK)
+            }.onFailure { err ->
+                showBanner("Analyze failed: ${err.message ?: err::class.java.simpleName}", BannerType.ERROR)
+            }
+        }
+    }
+
+    private fun parseAnalyzedJson(json: JSONObject): AnalyzedResult {
+        val title = json.optString("title", "Video").ifBlank { "Video" }
+        val uploader = json.optString("uploader", "")
+        val durationSec = json.optDouble("duration", 0.0).takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+        val formats = json.optJSONArray("formats")
+
+        var bestAudioBytes = 0L
+        var bestAudioAnyBytes = 0L
+        var audioStreamCount = 0
+
+        data class VideoCandidate(
+            val formatId: String,
+            val height: Int,
+            val fps: Int,
+            val vcodecShort: String,
+            val ext: String,
+            val isAvc: Boolean,
+            val hasAudio: Boolean,
+            val estTotalBytes: Long,
+            val score: Long
+        )
+
+        val candidates = mutableListOf<VideoCandidate>()
+
+        if (formats != null) {
+            // Pass 1: find best audio-only stream size estimate (prefer m4a)
+            for (i in 0 until formats.length()) {
+                val f = formats.optJSONObject(i) ?: continue
+                val vcodec = f.optString("vcodec", "none")
+                val acodec = f.optString("acodec", "none")
+                val isAudioOnly = (vcodec == "none" || vcodec.isBlank()) && acodec != "none" && acodec.isNotBlank()
+                if (!isAudioOnly) continue
+                audioStreamCount++
+                val ext = f.optString("ext", "")
+                val abr = f.optDouble("abr", f.optDouble("tbr", 0.0)).takeIf { it.isFinite() } ?: 0.0
+                val sz = estimateFormatBytes(f, abr, durationSec)
+                if (ext == "m4a" && sz > bestAudioBytes) bestAudioBytes = sz
+                if (sz > bestAudioAnyBytes) bestAudioAnyBytes = sz
+            }
+            if (bestAudioBytes == 0L) bestAudioBytes = bestAudioAnyBytes
+
+            // Pass 2: collect real video formats
+            for (i in 0 until formats.length()) {
+                val f = formats.optJSONObject(i) ?: continue
+                val vcodec = f.optString("vcodec", "none")
+                val ext = f.optString("ext", "")
+                val height = f.optInt("height", 0)
+                if (vcodec == "none" || vcodec.isBlank() || height <= 0 || ext == "mhtml") continue
+
+                val fid = f.optString("format_id", "")
+                if (fid.isBlank()) continue
+                val acodec = f.optString("acodec", "none")
+                val hasAudio = acodec != "none" && acodec.isNotBlank()
+                val fps = f.optDouble("fps", 0.0).takeIf { it.isFinite() && it > 0 }?.roundToLong()?.toInt() ?: 0
+                val isAvc = vcodec.startsWith("avc1") || vcodec.startsWith("h264")
+                val vcodecShort = when {
+                    isAvc -> "H.264"
+                    vcodec.startsWith("vp9") || vcodec.startsWith("vp09") -> "VP9"
+                    vcodec.startsWith("av01") -> "AV1"
+                    vcodec.startsWith("hev1") || vcodec.startsWith("hvc1") -> "HEVC"
+                    else -> vcodec.substringBefore('.')
+                }
+                val tbr = f.optDouble("tbr", f.optDouble("vbr", 0.0)).takeIf { it.isFinite() } ?: 0.0
+                val rawBytes = estimateFormatBytes(f, tbr, durationSec)
+                val totalBytes = if (!hasAudio && rawBytes > 0) rawBytes + bestAudioBytes else rawBytes
+                val score = (if (isAvc) 10_000_000_000L else 0L) +
+                    (if (ext == "mp4") 1_000_000_000L else 0L) +
+                    (if (hasAudio) 100_000_000L else 0L) +
+                    (tbr * 1000).toLong()
+
+                candidates.add(VideoCandidate(fid, height, fps, vcodecShort, ext, isAvc, hasAudio, totalBytes, score))
+            }
+        }
+
+        // Deduplicate by (height, fps bucket, codec family) keeping highest score
+        val grouped = candidates
+            .groupBy { "${it.height}_${if (it.fps >= 45) 60 else 30}_${it.vcodecShort}" }
+            .values
+            .map { list -> list.maxBy { it.score } }
+            .sortedWith(
+                compareByDescending<VideoCandidate> { it.height }
+                    .thenByDescending { it.fps }
+                    .thenByDescending { it.isAvc }
+            )
+
+        val vOpts = mutableListOf<QualityOption>()
+        vOpts.add(QualityOption("Best (H.264, up to 1080p)", "bv*[vcodec^=avc1][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b"))
+        for (c in grouped) {
+            val fpsTag = if (c.fps >= 45) "${c.fps}" else ""
+            val sizeTag = if (c.estTotalBytes > 0) " • ~${formatBytes(c.estTotalBytes)}" else ""
+            val label = "${c.height}p$fpsTag (${c.vcodecShort})$sizeTag"
+            val spec = if (c.hasAudio) c.formatId else "${c.formatId}+ba[ext=m4a]/${c.formatId}+ba/${c.formatId}"
+            vOpts.add(QualityOption(label, spec))
+        }
+
+        val mOpts = if (durationSec > 0) {
+            listOf(
+                QualityOption("Best VBR (~240 kbps, ~${formatBytes((durationSec * 240_000 / 8).toLong())})", "0"),
+                QualityOption("320 kbps (~${formatBytes((durationSec * 320_000 / 8).toLong())})", "320K"),
+                QualityOption("192 kbps (~${formatBytes((durationSec * 192_000 / 8).toLong())})", "192K"),
+                QualityOption("128 kbps (~${formatBytes((durationSec * 128_000 / 8).toLong())})", "128K"),
+                QualityOption("96 kbps (~${formatBytes((durationSec * 96_000 / 8).toLong())})", "96K")
+            )
+        } else {
+            mp3Qualities
+        }
+
+        return AnalyzedResult(
+            title = title,
+            uploader = uploader,
+            durationSec = durationSec,
+            videoOptions = vOpts,
+            mp3Options = mOpts,
+            videoCount = grouped.size,
+            audioCount = audioStreamCount
+        )
+    }
+
+    private fun estimateFormatBytes(f: JSONObject, kbps: Double, durationSec: Double): Long {
+        val exact = f.optLong("filesize", 0L)
+        if (exact > 0L) return exact
+        val approx = f.optLong("filesize_approx", 0L)
+        if (approx > 0L) return approx
+        if (kbps > 0.0 && durationSec > 0.0) return (kbps * 125.0 * durationSec).toLong()
+        return 0L
+    }
+
     private fun startUrlDownload(rawUrl: String) {
         val url = rawUrl.trim()
         if (url.isEmpty() || (!url.startsWith("http://") && !url.startsWith("https://"))) {
@@ -557,6 +800,7 @@ class MainActivity : AppCompatActivity() {
 
         val isMp3 = rbFormatMp3.isChecked
         isDownloading = true
+        analyzeBtn.isEnabled = false
         downloadBtn.isEnabled = false
         pickFileBtn.isEnabled = false
         dlProgressWrap.visibility = View.VISIBLE
@@ -580,13 +824,13 @@ class MainActivity : AppCompatActivity() {
                         addOption("--no-playlist")
                         addOption("--no-mtime")
                         if (isMp3) {
-                            val mp3Opt = mp3Qualities[mp3QualitySpinner.selectedItemPosition.coerceIn(0, mp3Qualities.lastIndex)]
+                            val mp3Opt = activeMp3Options[mp3QualitySpinner.selectedItemPosition.coerceIn(0, activeMp3Options.lastIndex)]
                             addOption("-f", "bestaudio/best")
                             addOption("-x")
                             addOption("--audio-format", "mp3")
                             addOption("--audio-quality", mp3Opt.spec)
                         } else {
-                            val vidOpt = videoQualities[videoQualitySpinner.selectedItemPosition.coerceIn(0, videoQualities.lastIndex)]
+                            val vidOpt = activeVideoOptions[videoQualitySpinner.selectedItemPosition.coerceIn(0, activeVideoOptions.lastIndex)]
                             addOption("-f", vidOpt.spec)
                             addOption("--merge-output-format", "mp4")
                         }
@@ -633,6 +877,7 @@ class MainActivity : AppCompatActivity() {
 
             isDownloading = false
             activeProcessId = null
+            analyzeBtn.isEnabled = true
             downloadBtn.isEnabled = true
             pickFileBtn.isEnabled = true
             dlProgressWrap.visibility = View.GONE

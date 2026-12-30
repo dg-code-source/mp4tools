@@ -106,32 +106,46 @@
                     android:textSize="14sp"
                     android:textStyle="bold" />
 
+                <EditText
+                    android:id="@+id/urlInput"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:background="@drawable/bg_input"
+                    android:hint="Paste YouTube or video URL..."
+                    android:imeOptions="actionGo"
+                    android:inputType="textUri"
+                    android:paddingHorizontal="12dp"
+                    android:singleLine="true"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="13sp" />
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
+                    android:layout_marginTop="8dp"
                     android:orientation="horizontal">
 
-                    <EditText
-                        android:id="@+id/urlInput"
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/analyzeBtn"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="0dp"
-                        android:layout_height="48dp"
+                        android:layout_height="46dp"
                         android:layout_weight="1"
-                        android:background="@drawable/bg_input"
-                        android:hint="Paste YouTube or video URL..."
-                        android:imeOptions="actionGo"
-                        android:inputType="textUri"
-                        android:paddingHorizontal="12dp"
-                        android:singleLine="true"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="Analyze Formats"
+                        android:textAllCaps="false"
                         android:textColor="@color/text_primary"
-                        android:textColorHint="@color/text_muted"
-                        android:textSize="13sp" />
+                        app:cornerRadius="10dp"
+                        app:strokeColor="@color/border" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/downloadBtn"
-                        android:layout_width="wrap_content"
-                        android:layout_height="48dp"
+                        android:layout_width="0dp"
+                        android:layout_height="46dp"
                         android:layout_marginStart="8dp"
+                        android:layout_weight="1"
                         android:backgroundTint="@color/primary"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
@@ -140,6 +154,17 @@
                         android:textColor="#FFFFFF"
                         app:cornerRadius="10dp" />
                 </LinearLayout>
+
+                <TextView
+                    android:id="@+id/analyzedInfoText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_item"
+                    android:padding="10dp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
 
                 <RadioGroup
                     android:id="@+id/dlFormatGroup"

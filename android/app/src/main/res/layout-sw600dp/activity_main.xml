@@ -135,6 +135,21 @@
                             android:textSize="14sp" />
 
                         <com.google.android.material.button.MaterialButton
+                            android:id="@+id/analyzeBtn"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="48dp"
+                            android:layout_marginStart="10dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:paddingHorizontal="16dp"
+                            android:text="Analyze"
+                            android:textAllCaps="false"
+                            android:textColor="@color/text_primary"
+                            app:cornerRadius="10dp"
+                            app:strokeColor="@color/border" />
+
+                        <com.google.android.material.button.MaterialButton
                             android:id="@+id/downloadBtn"
                             android:layout_width="wrap_content"
                             android:layout_height="48dp"
@@ -163,6 +178,17 @@
                             app:cornerRadius="10dp"
                             app:strokeColor="@color/border" />
                     </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/analyzedInfoText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_item"
+                        android:padding="10dp"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12.5sp"
+                        android:visibility="gone" />
 
                     <RadioGroup
                         android:id="@+id/dlFormatGroup"

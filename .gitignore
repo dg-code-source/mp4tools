@@ -3,3 +3,9 @@ upstream/
 *.o
 *.tar.bz2
 .DS_Store
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties
+

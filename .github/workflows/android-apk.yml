@@ -1,0 +1,72 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "android/**"
+      - "src/mp4split.c"
+      - "src/mp4split.h"
+      - "src/wasm_mem.h"
+      - ".github/workflows/android-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Accept Android SDK licenses & install CMake/NDK
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
+
+      - name: Build signed installable APK (arm64-v8a)
+        working-directory: android
+        run: gradle --no-daemon assembleRelease
+
+      - name: Stage APK artifact
+        run: |
+          mkdir -p dist-apk
+          cp android/app/build/outputs/apk/release/app-release.apk dist-apk/mp4splitter-arm64-v8a.apk
+          ls -lh dist-apk/mp4splitter-arm64-v8a.apk
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mp4splitter-arm64-v8a-apk
+          path: dist-apk/mp4splitter-arm64-v8a.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-v1.0.0
+          name: MP4 Splitter Android APK v1.0.0
+          body: |
+            Installable Android APK (`arm64-v8a`) built from `android/` reusing `src/mp4split.c` via NDK/JNI.
+
+            - Direct video URL download via bundled `yt-dlp` + `ffmpeg` (`youtubedl-android` 0.18.1) — no browser CORS restriction
+            - In-app **Update yt-dlp** button
+            - Lossless native C MP4 splitter (Split Points, Time Range, Equal Parts)
+            - Share Sheet receiver for both video URLs and local MP4 files
+            - Exports directly to `Movies/MP4Splitter/` (or `Music/MP4Splitter/` for audio-only)
+
+            Only download videos you own or have permission to save.
+          files: dist-apk/mp4splitter-arm64-v8a.apk

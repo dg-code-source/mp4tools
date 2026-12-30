@@ -1,0 +1,1096 @@
+package io.github.dgcodesource.mp4splitter
+
+import android.content.ContentValues
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.VideoView
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.SwitchCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.tabs.TabLayout
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToLong
+
+class MainActivity : AppCompatActivity() {
+
+    private data class SegmentSpec(
+        val reqStartMs: Double,
+        val reqEndMs: Double,
+        val startMs: Double,
+        val endMs: Double,
+        val startSnapMode: Int,
+        val snapEndKf: Boolean,
+        val checked: Boolean,
+        val key: String,
+        val pointIndexAfter: Int
+    )
+
+    private data class ExportedClip(
+        val name: String,
+        val uri: Uri?,
+        val mimeType: String,
+        val startMs: Double,
+        val endMs: Double,
+        val sizeBytes: Long,
+        val savedLocation: String
+    )
+
+    private lateinit var statusBanner: TextView
+    private lateinit var updateYtdlpBtn: MaterialButton
+    private lateinit var urlInput: EditText
+    private lateinit var downloadBtn: MaterialButton
+    private lateinit var dlProgressWrap: LinearLayout
+    private lateinit var dlProgressBar: ProgressBar
+    private lateinit var dlProgressText: TextView
+    private lateinit var cancelDlBtn: MaterialButton
+    private lateinit var pickFileBtn: MaterialButton
+
+    private lateinit var previewCard: MaterialCardView
+    private lateinit var fileNameText: TextView
+    private lateinit var metaSummaryText: TextView
+    private lateinit var videoView: VideoView
+    private lateinit var audioOnlyLabel: TextView
+    private lateinit var seekBar: SeekBar
+    private lateinit var curTimeText: TextView
+    private lateinit var durTimeText: TextView
+    private lateinit var playPauseBtn: MaterialButton
+    private lateinit var prevKfBtn: MaterialButton
+    private lateinit var back1sBtn: MaterialButton
+    private lateinit var fwd1sBtn: MaterialButton
+    private lateinit var nextKfBtn: MaterialButton
+    private lateinit var kfSnapSwitch: SwitchCompat
+
+    private lateinit var controlsCard: MaterialCardView
+    private lateinit var modeTabs: TabLayout
+    private lateinit var panelPoints: LinearLayout
+    private lateinit var panelRange: LinearLayout
+    private lateinit var panelEqual: LinearLayout
+    private lateinit var addPointBtn: MaterialButton
+    private lateinit var clearPointsBtn: MaterialButton
+    private lateinit var rangeStartText: TextView
+    private lateinit var rangeEndText: TextView
+    private lateinit var setStartBtn: MaterialButton
+    private lateinit var setEndBtn: MaterialButton
+    private lateinit var snapEndCheck: CheckBox
+    private lateinit var rangeResolvedText: TextView
+    private lateinit var equalModeGroup: RadioGroup
+    private lateinit var rbByCount: RadioButton
+    private lateinit var equalValueInput: EditText
+    private lateinit var generateEqualBtn: MaterialButton
+    private lateinit var quickChipsRow: LinearLayout
+    private lateinit var segmentSection: LinearLayout
+    private lateinit var segmentSummaryText: TextView
+    private lateinit var segmentListContainer: LinearLayout
+    private lateinit var splitExportBtn: MaterialButton
+    private lateinit var splitProgressBar: ProgressBar
+
+    private lateinit var resultsCard: MaterialCardView
+    private lateinit var resultsSummaryText: TextView
+    private lateinit var resultsListContainer: LinearLayout
+
+    private var activeFile: File? = null
+    private var activeDisplayName: String = "video.mp4"
+    private var durationMs: Double = 0.0
+    private var hasVideo: Boolean = true
+    private var keyframesMs: DoubleArray = DoubleArray(0)
+    private var splitMode: Int = 0 // 0=points, 1=range, 2=equal
+    private val splitPointsMs = mutableListOf<Double>()
+    private val excludedKeys = mutableSetOf<String>()
+    private var rangeStartMs: Double = 0.0
+    private var rangeEndMs: Double = 0.0
+    private var isDownloading: Boolean = false
+    private var activeProcessId: String? = null
+    private var isScrubbing: Boolean = false
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val uiTicker = object : Runnable {
+        override fun run() {
+            if (activeFile != null && !isScrubbing && videoView.isPlaying) {
+                val pos = videoView.currentPosition.coerceAtLeast(0)
+                seekBar.progress = pos
+                curTimeText.text = formatTime(pos.toDouble())
+            }
+            if (activeFile != null && videoView.isPlaying) {
+                playPauseBtn.text = "Pause"
+                handler.postDelayed(this, 150)
+            } else {
+                playPauseBtn.text = "Play"
+            }
+        }
+    }
+
+    private val pickDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            importContentUri(uri)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        bindViews()
+        wireListeners()
+        renderQuickChips()
+
+        val initErr = Mp4SplitterApp.initError
+        if (initErr != null) {
+            showBanner("yt-dlp init warning: $initErr (local MP4 splitting still works)", BannerType.WARN)
+        }
+
+        handleIncomingIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(uiTicker)
+        activeProcessId?.let { id ->
+            runCatching { YoutubeDL.getInstance().destroyProcessById(id) }
+        }
+        Mp4SplitNative.close()
+        super.onDestroy()
+    }
+
+    private fun bindViews() {
+        statusBanner = findViewById(R.id.statusBanner)
+        updateYtdlpBtn = findViewById(R.id.updateYtdlpBtn)
+        urlInput = findViewById(R.id.urlInput)
+        downloadBtn = findViewById(R.id.downloadBtn)
+        dlProgressWrap = findViewById(R.id.dlProgressWrap)
+        dlProgressBar = findViewById(R.id.dlProgressBar)
+        dlProgressText = findViewById(R.id.dlProgressText)
+        cancelDlBtn = findViewById(R.id.cancelDlBtn)
+        pickFileBtn = findViewById(R.id.pickFileBtn)
+
+        previewCard = findViewById(R.id.previewCard)
+        fileNameText = findViewById(R.id.fileNameText)
+        metaSummaryText = findViewById(R.id.metaSummaryText)
+        videoView = findViewById(R.id.videoView)
+        audioOnlyLabel = findViewById(R.id.audioOnlyLabel)
+        seekBar = findViewById(R.id.seekBar)
+        curTimeText = findViewById(R.id.curTimeText)
+        durTimeText = findViewById(R.id.durTimeText)
+        playPauseBtn = findViewById(R.id.playPauseBtn)
+        prevKfBtn = findViewById(R.id.prevKfBtn)
+        back1sBtn = findViewById(R.id.back1sBtn)
+        fwd1sBtn = findViewById(R.id.fwd1sBtn)
+        nextKfBtn = findViewById(R.id.nextKfBtn)
+        kfSnapSwitch = findViewById(R.id.kfSnapSwitch)
+
+        controlsCard = findViewById(R.id.controlsCard)
+        modeTabs = findViewById(R.id.modeTabs)
+        panelPoints = findViewById(R.id.panelPoints)
+        panelRange = findViewById(R.id.panelRange)
+        panelEqual = findViewById(R.id.panelEqual)
+        addPointBtn = findViewById(R.id.addPointBtn)
+        clearPointsBtn = findViewById(R.id.clearPointsBtn)
+        rangeStartText = findViewById(R.id.rangeStartText)
+        rangeEndText = findViewById(R.id.rangeEndText)
+        setStartBtn = findViewById(R.id.setStartBtn)
+        setEndBtn = findViewById(R.id.setEndBtn)
+        snapEndCheck = findViewById(R.id.snapEndCheck)
+        rangeResolvedText = findViewById(R.id.rangeResolvedText)
+        equalModeGroup = findViewById(R.id.equalModeGroup)
+        rbByCount = findViewById(R.id.rbByCount)
+        equalValueInput = findViewById(R.id.equalValueInput)
+        generateEqualBtn = findViewById(R.id.generateEqualBtn)
+        quickChipsRow = findViewById(R.id.quickChipsRow)
+        segmentSection = findViewById(R.id.segmentSection)
+        segmentSummaryText = findViewById(R.id.segmentSummaryText)
+        segmentListContainer = findViewById(R.id.segmentListContainer)
+        splitExportBtn = findViewById(R.id.splitExportBtn)
+        splitProgressBar = findViewById(R.id.splitProgressBar)
+
+        resultsCard = findViewById(R.id.resultsCard)
+        resultsSummaryText = findViewById(R.id.resultsSummaryText)
+        resultsListContainer = findViewById(R.id.resultsListContainer)
+    }
+
+    private fun wireListeners() {
+        updateYtdlpBtn.setOnClickListener { runUpdateYtDlp() }
+        downloadBtn.setOnClickListener { startUrlDownload(urlInput.text.toString()) }
+        urlInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_GO) {
+                startUrlDownload(urlInput.text.toString())
+                true
+            } else {
+                false
+            }
+        }
+        cancelDlBtn.setOnClickListener {
+            val pid = activeProcessId
+            if (pid != null) {
+                runCatching { YoutubeDL.getInstance().destroyProcessById(pid) }
+                dlProgressText.text = "Cancelling..."
+            }
+        }
+        pickFileBtn.setOnClickListener {
+            pickDocument.launch(arrayOf("video/mp4", "video/quicktime", "audio/mp4", "video/*"))
+        }
+
+        videoView.setOnPreparedListener {
+            if (hasVideo) videoView.seekTo(1)
+        }
+        videoView.setOnCompletionListener {
+            playPauseBtn.text = "Play"
+            handler.removeCallbacks(uiTicker)
+        }
+        videoView.setOnErrorListener { _, _, _ ->
+            showBanner("Preview codec unsupported here, but lossless native splitting still works.", BannerType.WARN)
+            true
+        }
+
+        playPauseBtn.setOnClickListener { togglePlayPause() }
+        prevKfBtn.setOnClickListener { jumpKeyframe(-1) }
+        nextKfBtn.setOnClickListener { jumpKeyframe(1) }
+        back1sBtn.setOnClickListener { seekToMs(getCurrentMs() - 1000.0, kfSnapSwitch.isChecked) }
+        fwd1sBtn.setOnClickListener { seekToMs(getCurrentMs() + 1000.0, kfSnapSwitch.isChecked) }
+
+        seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    curTimeText.text = formatTime(progress.toDouble())
+                }
+            }
+
+            override fun onStartTrackingTouch(sb: SeekBar?) {
+                isScrubbing = true
+            }
+
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                isScrubbing = false
+                if (sb != null) {
+                    seekToMs(sb.progress.toDouble(), kfSnapSwitch.isChecked)
+                }
+            }
+        })
+
+        modeTabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(tab: TabLayout.Tab) {
+                splitMode = tab.position
+                panelPoints.visibility = if (splitMode == 0) View.VISIBLE else View.GONE
+                panelRange.visibility = if (splitMode == 1) View.VISIBLE else View.GONE
+                panelEqual.visibility = if (splitMode == 2) View.VISIBLE else View.GONE
+                updateSplitUi()
+            }
+
+            override fun onTabUnselected(tab: TabLayout.Tab) {}
+            override fun onTabReselected(tab: TabLayout.Tab) {}
+        })
+
+        addPointBtn.setOnClickListener { addSplitPointAt(getCurrentMs()) }
+        clearPointsBtn.setOnClickListener {
+            splitPointsMs.clear()
+            excludedKeys.clear()
+            hideBanner()
+            updateSplitUi()
+        }
+
+        setStartBtn.setOnClickListener {
+            if (activeFile == null) return@setOnClickListener
+            rangeStartMs = if (kfSnapSwitch.isChecked) {
+                Mp4SplitNative.findKeyframeMs(getCurrentMs(), Mp4SplitNative.SNAP_FLOOR)
+            } else {
+                getCurrentMs()
+            }
+            updateSplitUi()
+        }
+        setEndBtn.setOnClickListener {
+            if (activeFile == null) return@setOnClickListener
+            rangeEndMs = if (snapEndCheck.isChecked) {
+                Mp4SplitNative.findKeyframeMs(getCurrentMs(), Mp4SplitNative.SNAP_NEAREST)
+            } else {
+                getCurrentMs()
+            }
+            updateSplitUi()
+        }
+        snapEndCheck.setOnCheckedChangeListener { _, _ -> updateSplitUi() }
+
+        equalModeGroup.setOnCheckedChangeListener { _, _ ->
+            equalValueInput.setText(if (rbByCount.isChecked) "2" else "30")
+            renderQuickChips()
+        }
+        generateEqualBtn.setOnClickListener { generateEqualParts() }
+
+        splitExportBtn.setOnClickListener { runSplitAndExport() }
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null || intent.action != Intent.ACTION_SEND) return
+        val mime = intent.type ?: return
+        if (mime.startsWith("text/")) {
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+            val urlMatch = Regex("""https?://\S+""").find(sharedText)?.value ?: sharedText.trim()
+            urlInput.setText(urlMatch)
+            showBanner("URL received — tap Download to fetch and split.", BannerType.OK)
+        } else if (mime.startsWith("video/") || mime == "audio/mp4") {
+            val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            if (streamUri != null) {
+                importContentUri(streamUri)
+            }
+        }
+    }
+
+    private fun runUpdateYtDlp() {
+        if (!Mp4SplitterApp.ytDlReady) {
+            showBanner("yt-dlp is not initialized: ${Mp4SplitterApp.initError}", BannerType.ERROR)
+            return
+        }
+        updateYtdlpBtn.isEnabled = false
+        showBanner("Updating yt-dlp...", BannerType.WARN)
+        lifecycleScope.launch {
+            val msg = withContext(Dispatchers.IO) {
+                try {
+                    val status = YoutubeDL.getInstance()
+                        .updateYoutubeDL(applicationContext, YoutubeDL.UpdateChannel.STABLE)
+                    when (status) {
+                        YoutubeDL.UpdateStatus.DONE -> "yt-dlp updated successfully."
+                        YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE -> "yt-dlp is already up to date."
+                        else -> "yt-dlp update check finished."
+                    }
+                } catch (t: Throwable) {
+                    "ERROR:${t.message ?: t::class.java.simpleName}"
+                }
+            }
+            updateYtdlpBtn.isEnabled = true
+            if (msg.startsWith("ERROR:")) {
+                showBanner("Update failed: ${msg.removePrefix("ERROR:")}", BannerType.ERROR)
+            } else {
+                showBanner(msg, BannerType.OK)
+            }
+        }
+    }
+
+    private fun startUrlDownload(rawUrl: String) {
+        val url = rawUrl.trim()
+        if (url.isEmpty() || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+            showBanner("Enter a valid http:// or https:// video URL.", BannerType.WARN)
+            return
+        }
+        if (!Mp4SplitterApp.ytDlReady) {
+            showBanner("yt-dlp is not ready: ${Mp4SplitterApp.initError}", BannerType.ERROR)
+            return
+        }
+        if (isDownloading) return
+
+        isDownloading = true
+        downloadBtn.isEnabled = false
+        pickFileBtn.isEnabled = false
+        dlProgressWrap.visibility = View.VISIBLE
+        dlProgressBar.isIndeterminate = true
+        dlProgressBar.progress = 0
+        dlProgressText.text = "Starting yt-dlp..."
+        hideBanner()
+
+        val processId = "dl_${System.currentTimeMillis()}"
+        activeProcessId = processId
+
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                // Clean older download jobs to conserve phone storage
+                cacheDir.listFiles()?.filter { it.name.startsWith("ytdl_job_") }?.forEach {
+                    it.deleteRecursively()
+                }
+                val jobDir = File(cacheDir, "ytdl_job_${System.currentTimeMillis()}").apply { mkdirs() }
+                try {
+                    val req = YoutubeDLRequest(url).apply {
+                        addOption("--no-playlist")
+                        addOption("--no-mtime")
+                        addOption("-f", "bv*[vcodec^=avc1][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b")
+                        addOption("--merge-output-format", "mp4")
+                        addOption("-o", "${jobDir.absolutePath}/%(title).80s [%(id)s].%(ext)s")
+                    }
+                    YoutubeDL.getInstance().execute(req, processId) { progress, eta, line ->
+                        runOnUiThread {
+                            if (progress >= 0f) {
+                                dlProgressBar.isIndeterminate = false
+                                dlProgressBar.progress = progress.toInt().coerceIn(0, 100)
+                                val etaText = if (eta > 0) " • ETA ${eta}s" else ""
+                                dlProgressText.text = String.format(
+                                    Locale.US, "%.1f%%%s", progress, etaText
+                                )
+                            } else {
+                                dlProgressBar.isIndeterminate = true
+                                dlProgressText.text = line.take(100)
+                            }
+                        }
+                    }
+
+                    val downloaded = jobDir.listFiles()
+                        ?.filter { f ->
+                            f.isFile && !f.name.endsWith(".part") && !f.name.endsWith(".ytdl") &&
+                                (f.name.endsWith(".mp4", true) ||
+                                    f.name.endsWith(".m4a", true) ||
+                                    f.name.endsWith(".mov", true) ||
+                                    f.name.endsWith(".mkv", true))
+                        }
+                        ?.maxByOrNull { it.length() }
+                        ?: return@withContext Result.failure<File>(
+                            IllegalStateException("Download completed, but no MP4 file was produced.")
+                        )
+                    Result.success(downloaded)
+                } catch (t: Throwable) {
+                    Result.failure(t)
+                }
+            }
+
+            isDownloading = false
+            activeProcessId = null
+            downloadBtn.isEnabled = true
+            pickFileBtn.isEnabled = true
+            dlProgressWrap.visibility = View.GONE
+
+            result.onSuccess { file ->
+                showBanner("Downloaded ${file.name} (${formatBytes(file.length())}). Opening...", BannerType.OK)
+                openLocalFile(file, file.name)
+            }.onFailure { err ->
+                showBanner("Download failed: ${err.message ?: err::class.java.simpleName}", BannerType.ERROR)
+            }
+        }
+    }
+
+    private fun importContentUri(uri: Uri) {
+        val displayName = queryDisplayName(uri) ?: "video.mp4"
+        showBanner("Loading $displayName...", BannerType.WARN)
+        pickFileBtn.isEnabled = false
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    val dst = File(cacheDir, "active_input.mp4")
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(dst).use { output ->
+                            input.copyTo(output, bufferSize = 65536)
+                        }
+                    } ?: return@withContext Result.failure<File>(
+                        IllegalStateException("Could not open selected file.")
+                    )
+                    Result.success(dst)
+                } catch (t: Throwable) {
+                    Result.failure(t)
+                }
+            }
+            pickFileBtn.isEnabled = true
+            result.onSuccess { file ->
+                openLocalFile(file, displayName)
+            }.onFailure { err ->
+                showBanner("Could not read file: ${err.message}", BannerType.ERROR)
+            }
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
+        return runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull()
+    }
+
+    private fun openLocalFile(file: File, displayName: String) {
+        lifecycleScope.launch {
+            val openRes = withContext(Dispatchers.IO) {
+                val rc = Mp4SplitNative.open(file.absolutePath)
+                if (rc != 0) {
+                    Pair(rc, Mp4SplitNative.getLastError())
+                } else {
+                    Pair(0, Mp4SplitNative.getSummary())
+                }
+            }
+            if (openRes.first != 0) {
+                showBanner(openRes.second, BannerType.ERROR)
+                return@launch
+            }
+
+            activeFile = file
+            activeDisplayName = displayName
+            durationMs = Mp4SplitNative.getDurationMs()
+            hasVideo = Mp4SplitNative.hasVideo()
+            keyframesMs = Mp4SplitNative.getKeyframesMs()
+            splitPointsMs.clear()
+            excludedKeys.clear()
+            rangeStartMs = 0.0
+            rangeEndMs = durationMs
+
+            fileNameText.text = displayName
+            metaSummaryText.text = "${openRes.second} • ${formatBytes(file.length())}"
+            durTimeText.text = formatTime(durationMs)
+            curTimeText.text = formatTime(0.0)
+            seekBar.max = max(1, durationMs.roundToLong().toInt())
+            seekBar.progress = 0
+
+            audioOnlyLabel.visibility = if (hasVideo) View.GONE else View.VISIBLE
+            videoView.setVideoPath(file.absolutePath)
+
+            previewCard.visibility = View.VISIBLE
+            controlsCard.visibility = View.VISIBLE
+            resultsCard.visibility = View.GONE
+            resultsListContainer.removeAllViews()
+            hideBanner()
+            updateSplitUi()
+        }
+    }
+
+    private fun getCurrentMs(): Double =
+        videoView.currentPosition.coerceIn(0, max(0, durationMs.toInt())).toDouble()
+
+    private fun seekToMs(ms: Double, snap: Boolean) {
+        if (activeFile == null) return
+        var target = ms.coerceIn(0.0, durationMs)
+        if (snap && hasVideo) {
+            val snapped = Mp4SplitNative.findKeyframeMs(target, Mp4SplitNative.SNAP_NEAREST)
+            if (snapped >= 0.0) target = snapped
+        }
+        videoView.seekTo(target.roundToLong().toInt())
+        seekBar.progress = target.roundToLong().toInt()
+        curTimeText.text = formatTime(target)
+    }
+
+    private fun jumpKeyframe(dir: Int) {
+        if (keyframesMs.isEmpty()) return
+        val cur = getCurrentMs()
+        var target = cur
+        if (dir < 0) {
+            for (i in keyframesMs.indices.reversed()) {
+                if (keyframesMs[i] < cur - 15.0) {
+                    target = keyframesMs[i]
+                    break
+                }
+            }
+        } else {
+            for (kf in keyframesMs) {
+                if (kf > cur + 15.0) {
+                    target = kf
+                    break
+                }
+            }
+        }
+        seekToMs(target, false)
+    }
+
+    private fun togglePlayPause() {
+        if (activeFile == null) return
+        if (videoView.isPlaying) {
+            videoView.pause()
+            playPauseBtn.text = "Play"
+            handler.removeCallbacks(uiTicker)
+        } else {
+            videoView.start()
+            playPauseBtn.text = "Pause"
+            handler.post(uiTicker)
+        }
+    }
+
+    private fun addSplitPointAt(rawMs: Double) {
+        if (activeFile == null) return
+        var p = rawMs.coerceIn(0.0, durationMs)
+        if (hasVideo) {
+            val snapped = Mp4SplitNative.findKeyframeMs(p, Mp4SplitNative.SNAP_NEAREST)
+            if (snapped >= 0.0) p = snapped
+        }
+        if (p <= 50.0 || p >= durationMs - 50.0) {
+            showBanner("Move away from the very start or end to add a split point.", BannerType.WARN)
+            return
+        }
+        if (splitPointsMs.any { abs(it - p) < 50.0 }) {
+            showBanner("A split point already exists at ${formatTime(p)}.", BannerType.WARN)
+            return
+        }
+        splitPointsMs.add(p)
+        splitPointsMs.sort()
+        hideBanner()
+        updateSplitUi()
+    }
+
+    private fun renderQuickChips() {
+        quickChipsRow.removeAllViews()
+        val items = if (rbByCount.isChecked) {
+            listOf("2" to "2", "3" to "3", "4" to "4", "5" to "5", "10" to "10")
+        } else {
+            listOf("15s" to "15", "30s" to "30", "1m" to "60", "3m" to "180", "5m" to "300")
+        }
+        for ((label, value) in items) {
+            val btn = MaterialButton(
+                this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
+            ).apply {
+                text = label
+                isAllCaps = false
+                setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+                strokeColor = android.content.res.ColorStateList.valueOf(
+                    ContextCompat.getColor(context, R.color.border)
+                )
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)
+                ).apply { marginEnd = dp(6) }
+                insetTop = 0
+                insetBottom = 0
+                setOnClickListener {
+                    equalValueInput.setText(value)
+                    generateEqualParts()
+                }
+            }
+            quickChipsRow.addView(btn)
+        }
+    }
+
+    private fun generateEqualParts() {
+        if (activeFile == null) return
+        val targets = mutableListOf<Double>()
+        if (rbByCount.isChecked) {
+            val n = (equalValueInput.text.toString().toIntOrNull() ?: 2).coerceIn(2, 100)
+            for (i in 1 until n) {
+                targets.add((durationMs * i) / n)
+            }
+        } else {
+            val sec = (equalValueInput.text.toString().toDoubleOrNull() ?: 30.0).coerceAtLeast(1.0)
+            val stepMs = sec * 1000.0
+            var t = stepMs
+            while (t < durationMs - 250.0) {
+                targets.add(t)
+                t += stepMs
+            }
+        }
+        val pts = mutableListOf<Double>()
+        for (t in targets) {
+            val snapped = if (hasVideo) {
+                Mp4SplitNative.findKeyframeMs(t, Mp4SplitNative.SNAP_NEAREST)
+            } else {
+                t
+            }
+            if (snapped > 50.0 && snapped < durationMs - 50.0 && pts.none { abs(it - snapped) < 50.0 }) {
+                pts.add(snapped)
+            }
+        }
+        pts.sort()
+        if (pts.isEmpty()) {
+            showBanner("Video is too short or lacks interior keyframes for those settings.", BannerType.WARN)
+            return
+        }
+        splitPointsMs.clear()
+        splitPointsMs.addAll(pts)
+        excludedKeys.clear()
+        showBanner("Generated ${pts.size + 1} keyframe-aligned parts.", BannerType.OK)
+        updateSplitUi()
+    }
+
+    private fun buildPointSegments(): List<SegmentSpec> {
+        if (activeFile == null || splitPointsMs.isEmpty()) return emptyList()
+        val bounds = listOf(0.0) + splitPointsMs + listOf(durationMs)
+        val out = mutableListOf<SegmentSpec>()
+        for (i in 0 until bounds.size - 1) {
+            val reqS = bounds[i]
+            val reqE = bounds[i + 1]
+            if (reqE - reqS < 10.0) continue
+            val snapStart = if (i == 0) Mp4SplitNative.SNAP_FLOOR else Mp4SplitNative.SNAP_NEAREST
+            val snapEnd = i < bounds.size - 2
+            val res = Mp4SplitNative.resolveRange(reqS, reqE, snapStart, snapEnd) ?: continue
+            if (res.second - res.first < 10.0) continue
+            val key = "${res.first.roundToLong()}-${res.second.roundToLong()}"
+            out.add(
+                SegmentSpec(
+                    reqStartMs = reqS,
+                    reqEndMs = reqE,
+                    startMs = res.first,
+                    endMs = res.second,
+                    startSnapMode = snapStart,
+                    snapEndKf = snapEnd,
+                    checked = !excludedKeys.contains(key),
+                    key = key,
+                    pointIndexAfter = if (i < bounds.size - 2) i else -1
+                )
+            )
+        }
+        return out
+    }
+
+    private fun updateSplitUi() {
+        if (activeFile == null) return
+        val isRange = splitMode == 1
+        segmentSection.visibility = if (isRange) View.GONE else View.VISIBLE
+
+        if (isRange) {
+            rangeStartText.text = "Start: ${formatTime(rangeStartMs)}"
+            rangeEndText.text = "End: ${formatTime(rangeEndMs)}"
+            if (rangeEndMs <= rangeStartMs) {
+                rangeResolvedText.text = "End time must be after start time."
+                splitExportBtn.isEnabled = false
+                splitExportBtn.text = "Invalid Time Range"
+            } else {
+                val res = Mp4SplitNative.resolveRange(
+                    rangeStartMs, rangeEndMs, Mp4SplitNative.SNAP_FLOOR, snapEndCheck.isChecked
+                )
+                if (res == null) {
+                    rangeResolvedText.text = Mp4SplitNative.getLastError()
+                    splitExportBtn.isEnabled = false
+                    splitExportBtn.text = "Invalid Time Range"
+                } else {
+                    val dur = res.second - res.first
+                    rangeResolvedText.text =
+                        "Lossless cut: ${formatTime(res.first)} → ${formatTime(res.second)} (${formatTime(dur)})"
+                    splitExportBtn.isEnabled = true
+                    splitExportBtn.text = "Export Lossless Clip"
+                }
+            }
+            return
+        }
+
+        val segs = buildPointSegments()
+        renderSegmentList(segs)
+        val selected = segs.count { it.checked }
+        splitExportBtn.isEnabled = selected > 0
+        splitExportBtn.text = if (selected > 0) {
+            "Start Splitting ($selected ${if (selected == 1) "clip" else "clips"})"
+        } else {
+            "Add Split Points First"
+        }
+    }
+
+    private fun renderSegmentList(segs: List<SegmentSpec>) {
+        segmentListContainer.removeAllViews()
+        if (segs.isEmpty()) {
+            segmentSummaryText.text = "No split points yet"
+            return
+        }
+        val selected = segs.count { it.checked }
+        segmentSummaryText.text = "$selected of ${segs.size} selected"
+        val fileBytes = activeFile?.length() ?: 0L
+
+        segs.forEachIndexed { idx, seg ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundColor(ContextCompat.getColor(context, R.color.surface2))
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) }
+            }
+
+            val cb = CheckBox(this).apply {
+                isChecked = seg.checked
+                setOnCheckedChangeListener { _, isChecked ->
+                    if (isChecked) excludedKeys.remove(seg.key) else excludedKeys.add(seg.key)
+                    updateSplitUi()
+                }
+            }
+
+            val dur = seg.endMs - seg.startMs
+            val estBytes = if (durationMs > 0.0) ((fileBytes * dur) / durationMs).toLong() else 0L
+            val label = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setPadding(dp(4), 0, dp(4), 0)
+                text = String.format(
+                    Locale.US, "#%02d  %s → %s\n%s • ~%s",
+                    idx + 1, formatTime(seg.startMs), formatTime(seg.endMs),
+                    formatTime(dur), formatBytes(estBytes)
+                )
+                setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+                textSize = 12.5f
+                setOnClickListener { seekToMs(seg.startMs, false) }
+            }
+
+            row.addView(cb)
+            row.addView(label)
+
+            if (seg.pointIndexAfter >= 0) {
+                val rmBtn = MaterialButton(
+                    this, null, com.google.android.material.R.attr.borderlessButtonStyle
+                ).apply {
+                    text = "×"
+                    textSize = 18f
+                    setTextColor(ContextCompat.getColor(context, R.color.danger))
+                    layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+                    setPadding(0, 0, 0, 0)
+                    setOnClickListener {
+                        splitPointsMs.removeAt(seg.pointIndexAfter)
+                        updateSplitUi()
+                    }
+                }
+                row.addView(rmBtn)
+            }
+            segmentListContainer.addView(row)
+        }
+    }
+
+    private fun runSplitAndExport() {
+        val src = activeFile ?: return
+        val baseName = activeDisplayName.substringBeforeLast('.').ifBlank { "video" }
+            .replace(Regex("""[\\/:*?"<>|]"""), "_")
+        val ext = activeDisplayName.substringAfterLast('.', "mp4").lowercase(Locale.US)
+            .let { if (it in setOf("mp4", "m4a", "m4v", "mov")) it else "mp4" }
+        val mime = if (!hasVideo || ext == "m4a") "audio/mp4" else "video/mp4"
+
+        val jobs = if (splitMode == 1) {
+            listOf(
+                Triple(
+                    "${baseName}_clip.$ext",
+                    SegmentSpec(
+                        rangeStartMs, rangeEndMs, rangeStartMs, rangeEndMs,
+                        Mp4SplitNative.SNAP_FLOOR, snapEndCheck.isChecked, true, "range", -1
+                    ),
+                    0
+                )
+            )
+        } else {
+            buildPointSegments().filter { it.checked }.mapIndexed { i, seg ->
+                Triple(String.format(Locale.US, "%s%02d.%s", baseName, i + 1, ext), seg, i)
+            }
+        }
+        if (jobs.isEmpty()) return
+
+        splitExportBtn.isEnabled = false
+        splitProgressBar.visibility = View.VISIBLE
+        splitProgressBar.progress = 0
+        resultsCard.visibility = View.GONE
+        resultsListContainer.removeAllViews()
+
+        val t0 = System.currentTimeMillis()
+        lifecycleScope.launch {
+            val exported = mutableListOf<ExportedClip>()
+            var errorMsg: String? = null
+
+            withContext(Dispatchers.IO) {
+                val outDir = File(cacheDir, "split_out").apply {
+                    deleteRecursively()
+                    mkdirs()
+                }
+                for ((idx, triple) in jobs.withIndex()) {
+                    val (name, seg, _) = triple
+                    val tmpOut = File(outDir, name)
+                    val res = Mp4SplitNative.splitToFile(
+                        src.absolutePath, tmpOut.absolutePath,
+                        seg.reqStartMs, seg.reqEndMs, seg.startSnapMode, seg.snapEndKf
+                    )
+                    if (res == null) {
+                        errorMsg = Mp4SplitNative.getLastError()
+                        break
+                    }
+                    val (uri, savedLoc) = saveClipToDevice(tmpOut, name, mime)
+                    tmpOut.delete()
+                    exported.add(
+                        ExportedClip(name, uri, mime, res.actualStartMs, res.actualEndMs, res.outputSizeBytes, savedLoc)
+                    )
+                    val pct = (((idx + 1).toFloat() / jobs.size) * 100).toInt()
+                    runOnUiThread { splitProgressBar.progress = pct }
+                }
+            }
+
+            splitProgressBar.visibility = View.GONE
+            updateSplitUi()
+
+            if (errorMsg != null) {
+                showBanner("Split failed: $errorMsg", BannerType.ERROR)
+            } else {
+                val elapsed = System.currentTimeMillis() - t0
+                renderResults(exported, elapsed)
+                showBanner("Exported ${exported.size} lossless clip(s) in ${elapsed} ms.", BannerType.OK)
+            }
+        }
+    }
+
+    private fun saveClipToDevice(tmpFile: File, displayName: String, mime: String): Pair<Uri?, String> {
+        val isAudio = mime.startsWith("audio/")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val relDir = if (isAudio) {
+                "${Environment.DIRECTORY_MUSIC}/MP4Splitter"
+            } else {
+                "${Environment.DIRECTORY_MOVIES}/MP4Splitter"
+            }
+            val collection = if (isAudio) {
+                MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            } else {
+                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relDir)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(collection, values)
+            if (uri != null) {
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    FileInputStream(tmpFile).use { input -> input.copyTo(out, 65536) }
+                }
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                contentResolver.update(uri, values, null, null)
+                return Pair(uri, relDir)
+            }
+        }
+        val appDir = File(
+            getExternalFilesDir(if (isAudio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_MOVIES),
+            "MP4Splitter"
+        ).apply { mkdirs() }
+        val dst = File(appDir, displayName)
+        tmpFile.copyTo(dst, overwrite = true)
+        return Pair(Uri.fromFile(dst), dst.parent ?: appDir.absolutePath)
+    }
+
+    private fun renderResults(clips: List<ExportedClip>, elapsedMs: Long) {
+        resultsCard.visibility = View.VISIBLE
+        val loc = clips.firstOrNull()?.savedLocation ?: "MP4Splitter"
+        resultsSummaryText.text =
+            "Created ${clips.size} lossless ${if (clips.size == 1) "clip" else "clips"} in ${elapsedMs} ms • Saved to $loc"
+        resultsListContainer.removeAllViews()
+
+        for (clip in clips) {
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(ContextCompat.getColor(context, R.color.surface2))
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+            }
+
+            val title = TextView(this).apply {
+                text = clip.name
+                setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+                textSize = 13.5f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            }
+            val meta = TextView(this).apply {
+                val dur = clip.endMs - clip.startMs
+                text = "${formatTime(clip.startMs)} → ${formatTime(clip.endMs)} (${formatTime(dur)}) • ${formatBytes(clip.sizeBytes)}"
+                setTextColor(ContextCompat.getColor(context, R.color.text_muted))
+                textSize = 12f
+                setPadding(0, dp(2), 0, dp(6))
+            }
+
+            val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val playBtn = MaterialButton(
+                this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
+            ).apply {
+                text = "Play"
+                isAllCaps = false
+                setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+                strokeColor = android.content.res.ColorStateList.valueOf(
+                    ContextCompat.getColor(context, R.color.border)
+                )
+                layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) }
+                insetTop = 0; insetBottom = 0
+                isEnabled = clip.uri != null && clip.uri.scheme == "content"
+                setOnClickListener {
+                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(clip.uri, clip.mimeType)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    runCatching { startActivity(viewIntent) }
+                }
+            }
+            val shareBtn = MaterialButton(this).apply {
+                text = "Share"
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                backgroundTintList = android.content.res.ColorStateList.valueOf(
+                    ContextCompat.getColor(context, R.color.primary)
+                )
+                layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
+                insetTop = 0; insetBottom = 0
+                isEnabled = clip.uri != null && clip.uri.scheme == "content"
+                setOnClickListener {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = clip.mimeType
+                        putExtra(Intent.EXTRA_STREAM, clip.uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    runCatching { startActivity(Intent.createChooser(shareIntent, "Share clip")) }
+                }
+            }
+            btns.addView(playBtn)
+            btns.addView(shareBtn)
+            box.addView(title)
+            box.addView(meta)
+            box.addView(btns)
+            resultsListContainer.addView(box)
+        }
+    }
+
+    private enum class BannerType { OK, WARN, ERROR }
+
+    private fun showBanner(msg: String, type: BannerType) {
+        statusBanner.text = msg
+        val bg = when (type) {
+            BannerType.OK -> Color.parseColor("#163826")
+            BannerType.WARN -> Color.parseColor("#382E12")
+            BannerType.ERROR -> Color.parseColor("#3C1818")
+        }
+        statusBanner.setBackgroundColor(bg)
+        statusBanner.visibility = View.VISIBLE
+    }
+
+    private fun hideBanner() {
+        statusBanner.visibility = View.GONE
+    }
+
+    private fun formatTime(ms: Double): String {
+        val safe = max(0L, ms.roundToLong())
+        val totalSec = safe / 1000
+        val remMs = safe % 1000
+        val h = totalSec / 3600
+        val m = (totalSec % 3600) / 60
+        val s = totalSec % 60
+        return if (h > 0) {
+            String.format(Locale.US, "%d:%02d:%02d.%03d", h, m, s, remMs)
+        } else {
+            String.format(Locale.US, "%d:%02d.%03d", m, s, remMs)
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        if (bytes <= 0) return "0 B"
+        val b = bytes.toDouble()
+        return when {
+            b < 1024 -> "$bytes B"
+            b < 1048576 -> String.format(Locale.US, "%.1f KB", b / 1024)
+            b < 1073741824 -> String.format(Locale.US, "%.2f MB", b / 1048576)
+            else -> String.format(Locale.US, "%.2f GB", b / 1073741824)
+        }
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+}

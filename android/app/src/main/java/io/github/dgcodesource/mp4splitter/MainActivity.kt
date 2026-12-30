@@ -11,6 +11,8 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -105,6 +107,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var panelEqual: LinearLayout
     private lateinit var addPointBtn: MaterialButton
     private lateinit var clearPointsBtn: MaterialButton
+    private lateinit var typeSplitInput: EditText
+    private lateinit var addTypedPointBtn: MaterialButton
+    private lateinit var typedSplitPreview: TextView
+    private lateinit var typedAltBtn: MaterialButton
     private lateinit var rangeStartText: TextView
     private lateinit var rangeEndText: TextView
     private lateinit var setStartBtn: MaterialButton
@@ -233,6 +239,10 @@ class MainActivity : AppCompatActivity() {
         panelEqual = findViewById(R.id.panelEqual)
         addPointBtn = findViewById(R.id.addPointBtn)
         clearPointsBtn = findViewById(R.id.clearPointsBtn)
+        typeSplitInput = findViewById(R.id.typeSplitInput)
+        addTypedPointBtn = findViewById(R.id.addTypedPointBtn)
+        typedSplitPreview = findViewById(R.id.typedSplitPreview)
+        typedAltBtn = findViewById(R.id.typedAltBtn)
         rangeStartText = findViewById(R.id.rangeStartText)
         rangeEndText = findViewById(R.id.rangeEndText)
         setStartBtn = findViewById(R.id.setStartBtn)
@@ -332,6 +342,26 @@ class MainActivity : AppCompatActivity() {
             splitPointsMs.clear()
             excludedKeys.clear()
             hideBanner()
+            updateSplitUi()
+        }
+        typeSplitInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                updateTypedPreview()
+            }
+        })
+        typeSplitInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                submitTypedSplitPoint()
+                true
+            } else {
+                false
+            }
+        }
+        addTypedPointBtn.setOnClickListener { submitTypedSplitPoint() }
+        kfSnapSwitch.setOnCheckedChangeListener { _, _ ->
+            updateTypedPreview()
             updateSplitUi()
         }
 
@@ -627,6 +657,7 @@ class MainActivity : AppCompatActivity() {
             resultsCard.visibility = View.GONE
             resultsListContainer.removeAllViews()
             hideBanner()
+            updateTypedPreview()
             updateSplitUi()
         }
     }
@@ -681,10 +712,58 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateTypedPreview() {
+        val raw = typeSplitInput.text.toString()
+        val parsed = SmartTimeParser.parse(raw, durationMs)
+        typedAltBtn.visibility = View.GONE
+        when {
+            raw.isBlank() -> {
+                typedSplitPreview.text = "Smart time: 1:23.5, 90, 1m30s, 130 → 1:30"
+                typedSplitPreview.setTextColor(ContextCompat.getColor(this, R.color.text_muted))
+            }
+            parsed.ms != null -> {
+                val snapNote = if (kfSnapSwitch.isChecked && hasVideo) {
+                    val kf = Mp4SplitNative.findKeyframeMs(parsed.ms, Mp4SplitNative.SNAP_NEAREST)
+                    if (abs(kf - parsed.ms) > 10.0) " (snaps to ${formatTime(kf)})" else ""
+                } else {
+                    ""
+                }
+                typedSplitPreview.text = "Will add: ${formatTime(parsed.ms)}$snapNote"
+                typedSplitPreview.setTextColor(ContextCompat.getColor(this, R.color.accent))
+                if (parsed.altMs != null && parsed.altLabel != null) {
+                    typedAltBtn.text = "Use ${formatTime(parsed.altMs)} (${parsed.altLabel})"
+                    typedAltBtn.visibility = View.VISIBLE
+                    typedAltBtn.setOnClickListener {
+                        addSplitPointAt(parsed.altMs)
+                        typeSplitInput.setText("")
+                        seekToMs(parsed.altMs, kfSnapSwitch.isChecked)
+                    }
+                }
+            }
+            else -> {
+                typedSplitPreview.text = parsed.error ?: "Invalid time"
+                typedSplitPreview.setTextColor(ContextCompat.getColor(this, R.color.danger))
+            }
+        }
+    }
+
+    private fun submitTypedSplitPoint() {
+        if (activeFile == null) return
+        val parsed = SmartTimeParser.parse(typeSplitInput.text.toString(), durationMs)
+        if (parsed.ms == null) {
+            showBanner(parsed.error ?: "Enter a valid split time.", BannerType.WARN)
+            return
+        }
+        val target = parsed.ms
+        addSplitPointAt(target)
+        typeSplitInput.setText("")
+        seekToMs(target, kfSnapSwitch.isChecked)
+    }
+
     private fun addSplitPointAt(rawMs: Double) {
         if (activeFile == null) return
         var p = rawMs.coerceIn(0.0, durationMs)
-        if (hasVideo) {
+        if (kfSnapSwitch.isChecked && hasVideo) {
             val snapped = Mp4SplitNative.findKeyframeMs(p, Mp4SplitNative.SNAP_NEAREST)
             if (snapped >= 0.0) p = snapped
         }
@@ -752,7 +831,7 @@ class MainActivity : AppCompatActivity() {
         }
         val pts = mutableListOf<Double>()
         for (t in targets) {
-            val snapped = if (hasVideo) {
+            val snapped = if (kfSnapSwitch.isChecked && hasVideo) {
                 Mp4SplitNative.findKeyframeMs(t, Mp4SplitNative.SNAP_NEAREST)
             } else {
                 t
@@ -763,13 +842,14 @@ class MainActivity : AppCompatActivity() {
         }
         pts.sort()
         if (pts.isEmpty()) {
-            showBanner("Video is too short or lacks interior keyframes for those settings.", BannerType.WARN)
+            showBanner("Video is too short for those settings.", BannerType.WARN)
             return
         }
         splitPointsMs.clear()
         splitPointsMs.addAll(pts)
         excludedKeys.clear()
-        showBanner("Generated ${pts.size + 1} keyframe-aligned parts.", BannerType.OK)
+        val label = if (kfSnapSwitch.isChecked) "keyframe-aligned" else "exact (no re-encode)"
+        showBanner("Generated ${pts.size + 1} $label parts.", BannerType.OK)
         updateSplitUi()
     }
 
@@ -777,12 +857,17 @@ class MainActivity : AppCompatActivity() {
         if (activeFile == null || splitPointsMs.isEmpty()) return emptyList()
         val bounds = listOf(0.0) + splitPointsMs + listOf(durationMs)
         val out = mutableListOf<SegmentSpec>()
+        val useKf = kfSnapSwitch.isChecked
         for (i in 0 until bounds.size - 1) {
             val reqS = bounds[i]
             val reqE = bounds[i + 1]
             if (reqE - reqS < 10.0) continue
-            val snapStart = if (i == 0) Mp4SplitNative.SNAP_FLOOR else Mp4SplitNative.SNAP_NEAREST
-            val snapEnd = i < bounds.size - 2
+            val snapStart = if (useKf) {
+                if (i == 0) Mp4SplitNative.SNAP_FLOOR else Mp4SplitNative.SNAP_NEAREST
+            } else {
+                Mp4SplitNative.SNAP_EXACT
+            }
+            val snapEnd = useKf && i < bounds.size - 2
             val res = Mp4SplitNative.resolveRange(reqS, reqE, snapStart, snapEnd) ?: continue
             if (res.second - res.first < 10.0) continue
             val key = "${res.first.roundToLong()}-${res.second.roundToLong()}"
@@ -816,8 +901,9 @@ class MainActivity : AppCompatActivity() {
                 splitExportBtn.isEnabled = false
                 splitExportBtn.text = "Invalid Time Range"
             } else {
+                val startMode = if (kfSnapSwitch.isChecked) Mp4SplitNative.SNAP_FLOOR else Mp4SplitNative.SNAP_EXACT
                 val res = Mp4SplitNative.resolveRange(
-                    rangeStartMs, rangeEndMs, Mp4SplitNative.SNAP_FLOOR, snapEndCheck.isChecked
+                    rangeStartMs, rangeEndMs, startMode, snapEndCheck.isChecked
                 )
                 if (res == null) {
                     rangeResolvedText.text = Mp4SplitNative.getLastError()
@@ -825,8 +911,9 @@ class MainActivity : AppCompatActivity() {
                     splitExportBtn.text = "Invalid Time Range"
                 } else {
                     val dur = res.second - res.first
+                    val modeNote = if (kfSnapSwitch.isChecked) "keyframe start" else "exact edit-list cut, no re-encode"
                     rangeResolvedText.text =
-                        "Lossless cut: ${formatTime(res.first)} → ${formatTime(res.second)} (${formatTime(dur)})"
+                        "Lossless cut ($modeNote): ${formatTime(res.first)} → ${formatTime(res.second)} (${formatTime(dur)})"
                     splitExportBtn.isEnabled = true
                     splitExportBtn.text = "Export Lossless Clip"
                 }
@@ -852,7 +939,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val selected = segs.count { it.checked }
-        segmentSummaryText.text = "$selected of ${segs.size} selected"
+        val modeNote = if (kfSnapSwitch.isChecked) "keyframe-aligned" else "exact edit-list, no re-encode"
+        segmentSummaryText.text = "$selected of ${segs.size} selected ($modeNote)"
         val fileBytes = activeFile?.length() ?: 0L
 
         segs.forEachIndexed { idx, seg ->
@@ -927,7 +1015,8 @@ class MainActivity : AppCompatActivity() {
                     "${baseName}_clip.$ext",
                     SegmentSpec(
                         rangeStartMs, rangeEndMs, rangeStartMs, rangeEndMs,
-                        Mp4SplitNative.SNAP_FLOOR, snapEndCheck.isChecked, true, "range", -1
+                        if (kfSnapSwitch.isChecked) Mp4SplitNative.SNAP_FLOOR else Mp4SplitNative.SNAP_EXACT,
+                        snapEndCheck.isChecked, true, "range", -1
                     ),
                     0
                 )

@@ -30,6 +30,7 @@ extern "C" {
 #define MP4_SNAP_FLOOR         0  /* last keyframe <= target */
 #define MP4_SNAP_NEAREST       1  /* closest keyframe to target */
 #define MP4_SNAP_CEIL          2  /* first keyframe >= target */
+#define MP4_SNAP_EXACT         3  /* arbitrary timestamp via elst edit list (no re-encode) */
 
 /* Track info returned to caller (packed 48 bytes, little-endian on wasm32) */
 typedef struct {

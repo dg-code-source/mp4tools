@@ -75,19 +75,19 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: android-v1.0.3
-          name: MP4 Splitter Android APK v1.0.3
+          tag_name: android-v1.0.4
+          name: MP4 Splitter Android APK v1.0.4
           body: |
             Installable Android APK (`arm64-v8a`) built from `android/` reusing `src/mp4split.c` via NDK/JNI.
 
-            - **New in v1.0.3:** **Audio (MP3)** download mode (`yt-dlp` + bundled FFmpeg, best VBR MP3 saved directly to `Music/MP4Splitter/` with Play & Share).
-            - **Persistent release signing:** Upgrades cleanly in place over `v1.0.2` (same SHA-256 certificate; if still on `v1.0.0`/`v1.0.1`, uninstall once first).
-            - Direct video URL download (MP4/MP3) via bundled `yt-dlp` + `ffmpeg` (`youtubedl-android` 0.18.1) — no browser CORS restriction
+            - **New in v1.0.4:**
+              - **Arbitrary split points with NO re-encoding** (default when **Snap seek & splits to keyframes** is off): uses ISO BMFF `elst` edit lists so players start and stop at your exact requested timestamps cleanly without re-encoding. *(Turn on **Snap to keyframes** for smallest zero-overhead files.)*
+              - **Typed split point input with intelligent time parsing:** type `1:23`, `1:23.5`, `90`, `1m30s`, `1 23`, or compact digits like `130` (`→ 1:30.000`, with a one-tap alternate chip `Use 2:10.000 (130s)` when ambiguous!).
+            - **Persistent release signing:** Upgrades cleanly in place over `v1.0.2` / `v1.0.3` (same SHA-256 certificate).
+            - **Audio (MP3)** & **Video (MP4)** download via bundled `yt-dlp` + `ffmpeg` (`youtubedl-android` 0.18.1)
             - In-app **Update yt-dlp** button
-            - Lossless native C MP4 splitter (Split Points, Time Range, Equal Parts)
-            - Responsive phone layout + two-column tablet layout (`sw600dp`) with safe edge-to-edge inset padding
-            - Share Sheet receiver for both video URLs and local MP4 files
-            - Exports clips to `Movies/MP4Splitter/` and audio to `Music/MP4Splitter/`
+            - Responsive phone layout + two-column tablet layout (`sw600dp`)
+            - Share Sheet receiver for video URLs and local MP4 files
 
             Only download content you own or have permission to save.
           files: dist-apk/mp4splitter-arm64-v8a.apk

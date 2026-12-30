@@ -8,6 +8,7 @@ const MAX_FTYP_BYTES = 64 * 1024;
 export const SNAP_FLOOR = 0;
 export const SNAP_NEAREST = 1;
 export const SNAP_CEIL = 2;
+export const SNAP_EXACT = 3;
 
 function fourccToString(cc) {
   return String.fromCharCode(

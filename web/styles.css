@@ -764,3 +764,30 @@ html, body {
   font-size: 0.74rem;
   color: var(--muted);
 }
+
+.typed-split-box {
+  margin-top: 10px;
+}
+.typed-preview-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+.typed-preview-row .hint { margin: 0; }
+.typed-preview-ok { color: var(--accent) !important; }
+.typed-preview-err { color: var(--danger) !important; }
+.btn-link {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 4px;
+}

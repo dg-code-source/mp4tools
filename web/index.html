@@ -140,7 +140,7 @@
           </label>
 
           <label class="toggle-wrap" title="Snap seek and split points to key frames (I-frames)">
-            <input id="kfSnapToggle" type="checkbox" checked>
+            <input id="kfSnapToggle" type="checkbox">
             <span class="toggle-track"></span>
             <span class="toggle-text">Snap to keyframes</span>
           </label>
@@ -161,12 +161,21 @@
         <!-- Mode: Split Points (MP4Splitter default) -->
         <div id="panelPoints" class="tab-panel" role="tabpanel">
           <div class="panel-actions">
-            <button id="addPointBtn" class="btn btn-primary" type="button">+ Add Split Point</button>
+            <button id="addPointBtn" class="btn btn-primary" type="button">+ Add at Playhead</button>
             <button id="clearPointsBtn" class="btn btn-secondary btn-sm" type="button">Remove All</button>
           </div>
+          <div class="typed-split-box">
+            <div class="url-input-row">
+              <input id="typeSplitInput" class="input mono" type="text" placeholder="Type time (e.g. 1:23, 90, 1m30s, 130)" autocomplete="off" spellcheck="false">
+              <button id="addTypedPointBtn" class="btn btn-secondary btn-sm" type="button">Add</button>
+            </div>
+            <div class="typed-preview-row">
+              <span id="typedSplitPreview" class="hint">Smart time: 1:23.5, 90, 1m30s, 130 → 1:30</span>
+              <button id="typedAltBtn" class="btn-link hidden" type="button"></button>
+            </div>
+          </div>
           <p class="hint">
-            Scrub to where you want to cut and tap <strong>Add Split Point</strong>.
-            Each checked clip below will be exported losslessly.
+            With <strong>Snap to keyframes</strong> off, arbitrary timestamps cut cleanly via edit list (zero re-encode).
           </p>
         </div>
 

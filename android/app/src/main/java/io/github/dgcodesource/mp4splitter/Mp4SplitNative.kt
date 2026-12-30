@@ -4,6 +4,7 @@ object Mp4SplitNative {
     const val SNAP_FLOOR = 0
     const val SNAP_NEAREST = 1
     const val SNAP_CEIL = 2
+    const val SNAP_EXACT = 3
 
     init {
         System.loadLibrary("mp4split_jni")

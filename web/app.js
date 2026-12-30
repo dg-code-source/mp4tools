@@ -1,4 +1,4 @@
-import { Mp4Splitter, SNAP_FLOOR, SNAP_NEAREST } from './mp4split-wasm.js';
+import { Mp4Splitter, SNAP_FLOOR, SNAP_NEAREST, SNAP_EXACT } from './mp4split-wasm.js';
 import {
   isYouTubeUrl,
   buildYtDlpCommand,
@@ -66,6 +66,10 @@ const els = {
   panelEqual: $('panelEqual'),
   addPointBtn: $('addPointBtn'),
   clearPointsBtn: $('clearPointsBtn'),
+  typeSplitInput: $('typeSplitInput'),
+  addTypedPointBtn: $('addTypedPointBtn'),
+  typedSplitPreview: $('typedSplitPreview'),
+  typedAltBtn: $('typedAltBtn'),
 
   rangeStartInput: $('rangeStartInput'),
   rangeEndInput: $('rangeEndInput'),
@@ -128,17 +132,101 @@ function formatTime(ms, full = true) {
 }
 
 function parseTimeMs(str) {
-  const clean = String(str || '').trim();
-  if (!clean) return NaN;
-  if (!/^((\d+:)?\d{1,2}:)?\d+(\.\d+)?$/.test(clean)) return NaN;
-  const parts = clean.split(':');
-  let sec = 0;
-  for (const p of parts) {
-    const val = parseFloat(p);
-    if (!Number.isFinite(val)) return NaN;
-    sec = sec * 60 + val;
+  return parseSmartTime(str, state.info ? state.info.durationMs : 0, { allowBoundary: true }).ms ?? NaN;
+}
+
+function parseSmartTime(raw, durationMs, { allowBoundary = false } = {}) {
+  let s = String(raw || '').trim().replace(/,/g, '.');
+  if (!s) return { ms: null };
+  if (s.endsWith(':')) {
+    const trimmed = s.replace(/:+$/, '');
+    if (trimmed && /^[\d:]+$/.test(trimmed)) {
+      const colonCount = (trimmed.match(/:/g) || []).length;
+      s = colonCount <= 1 ? `${trimmed}:00` : trimmed;
+    } else {
+      s = trimmed;
+    }
   }
-  return Math.round(sec * 1000);
+  while (s.endsWith('.')) s = s.slice(0, -1).trim();
+  if (!s) return { ms: null };
+
+  const validate = (ms) => {
+    if (!Number.isFinite(ms)) return { ms: null, error: 'Invalid time' };
+    if (!allowBoundary && ms <= 50) return { ms: null, error: 'Time must be after 0:00.050' };
+    if (allowBoundary && ms < 0) return { ms: null, error: 'Time cannot be negative' };
+    if (durationMs > 0) {
+      if (!allowBoundary && ms >= durationMs - 50) {
+        return { ms: null, error: `Must be before video end (${formatTime(durationMs, false)})` };
+      }
+      if (allowBoundary && ms > durationMs) {
+        return { ms: null, error: `Must be <= ${formatTime(durationMs, false)}` };
+      }
+    }
+    return { ms };
+  };
+  const isOk = (ms) => validate(ms).ms !== null;
+
+  // 1. Unit shorthand: 1h5m10s, 2m30s, 90s, 1.5m
+  const unitRe = /(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)/gi;
+  const matches = [...s.matchAll(unitRe)];
+  if (matches.length > 0 &&
+      matches.map((m) => m[0]).join('').replace(/\s+/g, '').toLowerCase() === s.replace(/\s+/g, '').toLowerCase()) {
+    let sec = 0;
+    for (const m of matches) {
+      const v = parseFloat(m[1]);
+      const u = m[2].toLowerCase();
+      sec += u.startsWith('h') ? v * 3600 : u.startsWith('m') ? v * 60 : v;
+    }
+    return validate(Math.round(sec * 1000));
+  }
+
+  // 2. Colon or space clock format: 1:23, 1:23.5, 01:02:03, 1 23
+  if (/^\d+(?:[:\s]+\d+){1,2}(?:\.\d+)?$/.test(s)) {
+    const parts = s.split(/[:\s]+/);
+    let sec = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const v = parseFloat(parts[i]);
+      if (i > 0 && v >= 60) return { ms: null, error: 'Minutes/seconds must be < 60' };
+      sec = sec * 60 + v;
+    }
+    return validate(Math.round(sec * 1000));
+  }
+
+  // 3. Explicit decimal seconds: 12.5, 90.25
+  if (/^\d+\.\d+$/.test(s)) {
+    return validate(Math.round(parseFloat(s) * 1000));
+  }
+
+  // 4. Digits-only smart numpad shorthand
+  if (/^\d+$/.test(s)) {
+    const plainSec = Number(s);
+    const plainMs = plainSec * 1000;
+    if (s.length <= 2) return validate(plainMs);
+
+    if (s.length <= 4) {
+      const ss = Number(s.slice(-2));
+      const mm = Number(s.slice(0, -2));
+      const clockMs = ss < 60 ? (mm * 60 + ss) * 1000 : null;
+      const clockOk = clockMs !== null && isOk(clockMs);
+      const plainOk = isOk(plainMs);
+      if (clockOk && plainOk && clockMs !== plainMs) {
+        return { ms: clockMs, altMs: plainMs, altLabel: `${plainSec}s` };
+      }
+      if (clockOk) return { ms: clockMs };
+      if (plainOk) return { ms: plainMs };
+      return validate(clockMs ?? plainMs);
+    }
+
+    if (s.length <= 6) {
+      const ss = Number(s.slice(-2));
+      const mm = Number(s.slice(-4, -2));
+      const hh = Number(s.slice(0, -4));
+      if (mm < 60 && ss < 60) return validate((hh * 3600 + mm * 60 + ss) * 1000);
+    }
+    return validate(plainMs);
+  }
+
+  return { ms: null, error: 'Try 1:23, 1:23.5, 90, 1m30s, or 130' };
 }
 
 function formatBytes(bytes) {
@@ -462,15 +550,18 @@ function getPointSegments() {
   if (!state.info || state.splitPointsMs.length === 0) return [];
   const dur = state.info.durationMs;
   const boundaries = [0, ...state.splitPointsMs, dur];
+  const useKf = els.kfSnapToggle.checked;
   const segs = [];
   for (let i = 0; i < boundaries.length - 1; i++) {
     const reqS = boundaries[i];
     const reqE = boundaries[i + 1];
     if (reqE - reqS < 10) continue;
+    const startSnapMode = useKf ? (i === 0 ? SNAP_FLOOR : SNAP_NEAREST) : SNAP_EXACT;
+    const snapEndKeyframe = useKf && i < boundaries.length - 2;
     try {
       const resolved = state.splitter.resolveRange(reqS, reqE, {
-        startSnapMode: i === 0 ? SNAP_FLOOR : SNAP_NEAREST,
-        snapEndKeyframe: i < boundaries.length - 2,
+        startSnapMode,
+        snapEndKeyframe,
       });
       if (resolved.endMs - resolved.startMs < 10) continue;
       const key = segKey(resolved.startMs, resolved.endMs);
@@ -480,8 +571,8 @@ function getPointSegments() {
         reqEndMs: reqE,
         startMs: resolved.startMs,
         endMs: resolved.endMs,
-        startSnapMode: i === 0 ? SNAP_FLOOR : SNAP_NEAREST,
-        snapEndKeyframe: i < boundaries.length - 2,
+        startSnapMode,
+        snapEndKeyframe,
         checked: !state.excludedKeys.has(key),
         key,
         pointIndexAfter: i < boundaries.length - 2 ? i : -1,
@@ -493,11 +584,53 @@ function getPointSegments() {
   return segs;
 }
 
+function updateTypedPreview() {
+  const raw = els.typeSplitInput.value;
+  els.typedAltBtn.classList.add('hidden');
+  els.typedSplitPreview.classList.remove('typed-preview-ok', 'typed-preview-err');
+  if (!raw.trim()) {
+    els.typedSplitPreview.textContent = 'Smart time: 1:23.5, 90, 1m30s, 130 → 1:30';
+    return;
+  }
+  const dur = state.info ? state.info.durationMs : 0;
+  const parsed = parseSmartTime(raw, dur);
+  if (parsed.ms !== null) {
+    let snapNote = '';
+    if (els.kfSnapToggle.checked && state.info?.videoTrack) {
+      const kf = state.splitter.findKeyframeMs(parsed.ms, SNAP_NEAREST);
+      if (Math.abs(kf - parsed.ms) > 10) snapNote = ` (snaps to ${formatTime(kf, false)})`;
+    }
+    els.typedSplitPreview.textContent = `Will add: ${formatTime(parsed.ms, false)}${snapNote}`;
+    els.typedSplitPreview.classList.add('typed-preview-ok');
+    if (parsed.altMs !== undefined && parsed.altLabel) {
+      els.typedAltBtn.textContent = `Use ${formatTime(parsed.altMs, false)} (${parsed.altLabel})`;
+      els.typedAltBtn.dataset.ms = String(parsed.altMs);
+      els.typedAltBtn.classList.remove('hidden');
+    }
+  } else {
+    els.typedSplitPreview.textContent = parsed.error || 'Invalid time';
+    els.typedSplitPreview.classList.add('typed-preview-err');
+  }
+}
+
+function submitTypedSplitPoint() {
+  if (!state.info) return;
+  const parsed = parseSmartTime(els.typeSplitInput.value, state.info.durationMs);
+  if (parsed.ms === null) {
+    showBanner(parsed.error || 'Enter a valid split time.', 'warn');
+    return;
+  }
+  addSplitPointAt(parsed.ms);
+  els.typeSplitInput.value = '';
+  updateTypedPreview();
+  seekToMs(parsed.ms, { snap: els.kfSnapToggle.checked });
+}
+
 function addSplitPointAt(rawMs) {
   if (!state.info) return;
   const dur = state.info.durationMs;
   let p = Math.max(0, Math.min(dur, rawMs));
-  if (state.info.videoTrack) {
+  if (els.kfSnapToggle.checked && state.info.videoTrack) {
     p = state.splitter.findKeyframeMs(p, SNAP_NEAREST);
   }
   if (p <= 50 || p >= dur - 50) {
@@ -534,7 +667,7 @@ function generateEqualPoints() {
 
   const pts = [];
   for (const t of targets) {
-    const snapped = state.info.videoTrack
+    const snapped = (els.kfSnapToggle.checked && state.info.videoTrack)
       ? state.splitter.findKeyframeMs(t, SNAP_NEAREST)
       : Math.round(t);
     if (snapped > 50 && snapped < dur - 50 && !pts.some((x) => Math.abs(x - snapped) < 50)) {
@@ -543,12 +676,13 @@ function generateEqualPoints() {
   }
   pts.sort((a, b) => a - b);
   if (pts.length === 0) {
-    showBanner('Video is too short or has no interior keyframes for those settings.', 'warn');
+    showBanner('Video is too short for those settings.', 'warn');
     return;
   }
   state.splitPointsMs = pts;
   state.excludedKeys.clear();
-  showBanner(`Generated ${pts.length + 1} keyframe-aligned parts.`, 'ok');
+  const modeLabel = els.kfSnapToggle.checked ? 'keyframe-aligned' : 'exact (no re-encode)';
+  showBanner(`Generated ${pts.length + 1} ${modeLabel} parts.`, 'ok');
   updateUI();
 }
 
@@ -585,16 +719,18 @@ function updateRangePreview() {
     return;
   }
   try {
+    const startSnapMode = els.kfSnapToggle.checked ? SNAP_FLOOR : SNAP_EXACT;
     const res = state.splitter.resolveRange(s, e, {
-      startSnapMode: SNAP_FLOOR,
+      startSnapMode,
       snapEndKeyframe: snapEnd,
     });
     const dur = res.endMs - res.startMs;
     const estBytes = state.info.durationMs > 0
       ? (state.file.size * dur) / state.info.durationMs
       : 0;
+    const modeLabel = els.kfSnapToggle.checked ? 'keyframe start' : 'exact edit-list, no re-encode';
     els.rangePreviewInfo.textContent =
-      `Lossless cut: ${formatTime(res.startMs)} → ${formatTime(res.endMs)} (${formatTime(dur, false)}, ~${formatBytes(estBytes)})`;
+      `Lossless cut (${modeLabel}): ${formatTime(res.startMs)} → ${formatTime(res.endMs)} (${formatTime(dur, false)}, ~${formatBytes(estBytes)})`;
     els.startSplitBtn.disabled = false;
     els.startSplitBtn.textContent = 'Export Lossless Clip';
   } catch (err) {
@@ -714,7 +850,7 @@ async function runSplit() {
       name: `${baseName}_clip.${ext}`,
       reqStartMs: state.rangeStartMs,
       reqEndMs: state.rangeEndMs,
-      startSnapMode: SNAP_FLOOR,
+      startSnapMode: els.kfSnapToggle.checked ? SNAP_FLOOR : SNAP_EXACT,
       snapEndKeyframe: els.snapEndKfCheck.checked,
     }];
   } else {
@@ -1039,6 +1175,24 @@ document.querySelectorAll('.tab').forEach((btn) => {
 });
 
 els.addPointBtn.addEventListener('click', () => addSplitPointAt(getCurrentMs()));
+els.typeSplitInput.addEventListener('input', updateTypedPreview);
+els.typeSplitInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') submitTypedSplitPoint();
+});
+els.addTypedPointBtn.addEventListener('click', submitTypedSplitPoint);
+els.typedAltBtn.addEventListener('click', () => {
+  const alt = Number(els.typedAltBtn.dataset.ms);
+  if (Number.isFinite(alt)) {
+    addSplitPointAt(alt);
+    els.typeSplitInput.value = '';
+    updateTypedPreview();
+    seekToMs(alt, { snap: els.kfSnapToggle.checked });
+  }
+});
+els.kfSnapToggle.addEventListener('change', () => {
+  updateTypedPreview();
+  updateUI();
+});
 els.clearPointsBtn.addEventListener('click', () => {
   state.splitPointsMs = [];
   state.excludedKeys.clear();

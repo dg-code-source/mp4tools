@@ -1296,9 +1296,20 @@ static int32_t resolve_anchor_range(double req_start_ms, double req_end_ms,
     double req_start_sec = req_start_ms / 1000.0;
     double req_end_sec = req_end_ms / 1000.0;
 
-    uint32_t kf0 = find_anchor_kf_idx(req_start_sec, start_snap_mode);
-    uint32_t s0 = anchor_kf_sample(kf0);
-    double actual_start_sec = trk_sample_pts_sec(a, s0);
+    uint32_t kf0;
+    uint32_t s0;
+    double actual_start_sec;
+    if (start_snap_mode == MP4_SNAP_EXACT) {
+        /* Decode from floor keyframe <= req_start_sec, hide prefix via elst (zero re-encode) */
+        kf0 = find_anchor_kf_idx(req_start_sec, MP4_SNAP_FLOOR);
+        s0 = anchor_kf_sample(kf0);
+        double kf_pts = trk_sample_pts_sec(a, s0);
+        actual_start_sec = (req_start_sec > kf_pts) ? req_start_sec : kf_pts;
+    } else {
+        kf0 = find_anchor_kf_idx(req_start_sec, start_snap_mode);
+        s0 = anchor_kf_sample(kf0);
+        actual_start_sec = trk_sample_pts_sec(a, s0);
+    }
 
     uint32_t s1 = a->sample_count;
     double actual_end_sec = a->max_end_sec;
@@ -1833,9 +1844,14 @@ int32_t mp4_build_segment(double req_start_ms, double req_end_ms,
         if (s0_new_pts_ticks < 0) s0_new_pts_ticks = 0;
 
         if (ti == g_anchor_idx) {
+            int64_t trim = 0;
+            if (s0_pts_sec < actual_start_sec - 1e-6) {
+                trim = mp4_round_i64((actual_start_sec - s0_pts_sec) * (double)st->timescale);
+                if (trim < 0) trim = 0;
+            }
             ot->elst_count = 1;
             ot->elst[0].seg_dur = seg_dur_mvhd;
-            ot->elst[0].media_time = s0_new_pts_ticks;
+            ot->elst[0].media_time = s0_new_pts_ticks + trim;
             ot->tkhd_duration = seg_dur_mvhd;
         } else if (s0_pts_sec < actual_start_sec - 1e-6) {
             int64_t trim = mp4_round_i64((actual_start_sec - s0_pts_sec) * (double)st->timescale);

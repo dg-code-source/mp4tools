@@ -133,7 +133,7 @@ function getRotation(info) {
 async function main() {
   const wasmWrapperSrc = fs.readFileSync(path.join(ROOT, 'web/mp4split-wasm.js'), 'utf8');
   const mod = await import('data:text/javascript;base64,' + Buffer.from(wasmWrapperSrc).toString('base64'));
-  const { Mp4Splitter, SNAP_FLOOR, SNAP_NEAREST } = mod;
+  const { Mp4Splitter, SNAP_FLOOR, SNAP_NEAREST, SNAP_EXACT } = mod;
   const wasmBytes = fs.readFileSync(path.join(ROOT, 'web/mp4split.wasm'));
   const splitter = Mp4Splitter.fromBytes(wasmBytes);
 
@@ -461,6 +461,48 @@ async function main() {
       // Valid call still works after errors (arena cleanly reset)
       const ok = splitter.buildSegmentRaw(0, 2000, { startSnapMode: SNAP_FLOOR, snapEndKeyframe: true });
       assert(ok.outputSize > 1000);
+    } finally {
+      adapter.close();
+    }
+  });
+
+  await runTest('Arbitrary non-keyframe split via elst (no re-encode: 2500ms -> 6750ms)', async () => {
+    const adapter = makeFileAdapter(fBframes);
+    try {
+      await splitter.open(adapter);
+      const res = splitter.resolveRange(2500, 6750, { startSnapMode: SNAP_EXACT, snapEndKeyframe: false });
+      assert(Math.abs(res.startMs - 2500) < 1, `expected start=2500, got ${res.startMs}`);
+      assert(Math.abs(res.endMs - 6750) < 1, `expected end=6750, got ${res.endMs}`);
+
+      const raw = splitter.buildSegmentRaw(2500, 6750, { startSnapMode: SNAP_EXACT, snapEndKeyframe: false });
+      const out = path.join(TMP, 'exact_elst_mid.mp4');
+      writeRawSegment(fBframes, out, raw);
+      checkFaststart(out);
+      verifyDecode(out);
+      const p = ffprobeJson(out);
+      const v = p.streams.find((x) => x.codec_type === 'video');
+      const a = p.streams.find((x) => x.codec_type === 'audio');
+      assert(Math.abs(parseFloat(p.format.duration) - 4.25) < 0.05, `exact dur=${p.format.duration}`);
+      assert(Math.abs(parseFloat(v.start_time)) < 0.02, `exact video start=${v.start_time}`);
+      assert(Math.abs(parseFloat(a.start_time)) < 0.02, `exact audio start=${a.start_time}`);
+      // Check decoded presented video frame count (~4.25s * 30fps = 127-128 frames)
+      const decoded = parseInt(execFileSync('ffprobe', [
+        '-v', 'error', '-select_streams', 'v:0', '-count_frames',
+        '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', out,
+      ], { encoding: 'utf8' }).trim(), 10);
+      assert(decoded >= 126 && decoded <= 129, `expected ~128 decoded frames, got ${decoded}`);
+
+      // Verify consecutive arbitrary split [0..2500], [2500..6750], [6750..10000] sums to ~300 frames
+      let sumDur = 0;
+      for (const [idx, [s, e]] of [[0, 2500], [2500, 6750], [6750, 10000]].entries()) {
+        const rPart = splitter.buildSegmentRaw(s, e, { startSnapMode: SNAP_EXACT, snapEndKeyframe: false });
+        const pOut = path.join(TMP, `exact_part_${idx + 1}.mp4`);
+        writeRawSegment(fBframes, pOut, rPart);
+        checkFaststart(pOut);
+        verifyDecode(pOut);
+        sumDur += parseFloat(ffprobeJson(pOut).format.duration);
+      }
+      assert(Math.abs(sumDur - 10.0) < 0.05, `expected sumDur=10.0, got ${sumDur}`);
     } finally {
       adapter.close();
     }

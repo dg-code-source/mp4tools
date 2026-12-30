@@ -193,6 +193,55 @@
                     </RadioGroup>
 
                     <LinearLayout
+                        android:id="@+id/videoQualityRow"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="10dp"
+                            android:text="Quality:"
+                            android:textColor="@color/text_muted"
+                            android:textSize="13.5sp" />
+
+                        <Spinner
+                            android:id="@+id/videoQualitySpinner"
+                            android:layout_width="320dp"
+                            android:layout_height="44dp"
+                            android:background="@drawable/bg_input"
+                            android:paddingHorizontal="12dp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/mp3QualityRow"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="10dp"
+                            android:text="Bitrate:"
+                            android:textColor="@color/text_muted"
+                            android:textSize="13.5sp" />
+
+                        <Spinner
+                            android:id="@+id/mp3QualitySpinner"
+                            android:layout_width="320dp"
+                            android:layout_height="44dp"
+                            android:background="@drawable/bg_input"
+                            android:paddingHorizontal="12dp" />
+                    </LinearLayout>
+
+                    <LinearLayout
                         android:id="@+id/dlProgressWrap"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -848,13 +897,36 @@
                     android:orientation="vertical"
                     android:padding="@dimen/card_pad">
 
-                    <TextView
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Exported Clips"
-                        android:textColor="@color/text_primary"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Exported Clips"
+                            android:textColor="@color/text_primary"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/saveAllFolderBtn"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="40dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:paddingHorizontal="14dp"
+                            android:text="Save All to Folder"
+                            android:textAllCaps="false"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp"
+                            app:cornerRadius="10dp"
+                            app:strokeColor="@color/border" />
+                    </LinearLayout>
 
                     <TextView
                         android:id="@+id/resultsSummaryText"

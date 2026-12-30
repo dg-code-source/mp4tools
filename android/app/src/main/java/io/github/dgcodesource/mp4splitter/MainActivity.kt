@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.text.Editable
@@ -16,6 +17,8 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -23,6 +26,7 @@ import android.widget.ProgressBar
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.SeekBar
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.VideoView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -77,9 +81,33 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var statusBanner: TextView
     private lateinit var updateYtdlpBtn: MaterialButton
+    private data class QualityOption(val label: String, val spec: String)
+
+    private val videoQualities = listOf(
+        QualityOption("Best (H.264, up to 1080p)", "bv*[vcodec^=avc1][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b"),
+        QualityOption("Best incl. 4K (VP9 / AV1)", "bv*+ba/b"),
+        QualityOption("1080p (H.264)", "bv*[vcodec^=avc1][height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/b[height<=1080]"),
+        QualityOption("720p (H.264)", "bv*[vcodec^=avc1][height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720][ext=mp4]/b[height<=720]"),
+        QualityOption("480p (H.264)", "bv*[vcodec^=avc1][height<=480][ext=mp4]+ba[ext=m4a]/b[height<=480][ext=mp4]/b[height<=480]"),
+        QualityOption("360p (H.264)", "bv*[vcodec^=avc1][height<=360][ext=mp4]+ba[ext=m4a]/b[height<=360][ext=mp4]/b[height<=360]")
+    )
+
+    private val mp3Qualities = listOf(
+        QualityOption("Best VBR (~240 kbps)", "0"),
+        QualityOption("320 kbps", "320K"),
+        QualityOption("192 kbps", "192K"),
+        QualityOption("128 kbps", "128K"),
+        QualityOption("96 kbps", "96K")
+    )
+
     private lateinit var urlInput: EditText
     private lateinit var downloadBtn: MaterialButton
+    private lateinit var dlFormatGroup: RadioGroup
     private lateinit var rbFormatMp3: RadioButton
+    private lateinit var videoQualityRow: LinearLayout
+    private lateinit var videoQualitySpinner: Spinner
+    private lateinit var mp3QualityRow: LinearLayout
+    private lateinit var mp3QualitySpinner: Spinner
     private lateinit var dlProgressWrap: LinearLayout
     private lateinit var dlProgressBar: ProgressBar
     private lateinit var dlProgressText: TextView
@@ -130,8 +158,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var splitProgressBar: ProgressBar
 
     private lateinit var resultsCard: MaterialCardView
+    private lateinit var saveAllFolderBtn: MaterialButton
     private lateinit var resultsSummaryText: TextView
     private lateinit var resultsListContainer: LinearLayout
+
+    private val exportedClips = mutableListOf<ExportedClip>()
+    private var pendingSaveClip: ExportedClip? = null
 
     private var activeFile: File? = null
     private var activeDisplayName: String = "video.mp4"
@@ -167,6 +199,28 @@ class MainActivity : AppCompatActivity() {
     private val pickDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             importContentUri(uri)
+        }
+    }
+
+    private val saveVideoDoc = registerForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri ->
+        val clip = pendingSaveClip
+        pendingSaveClip = null
+        if (uri != null && clip != null) {
+            copyClipToTargetUri(clip, uri)
+        }
+    }
+
+    private val saveAudioDoc = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/mpeg")) { uri ->
+        val clip = pendingSaveClip
+        pendingSaveClip = null
+        if (uri != null && clip != null) {
+            copyClipToTargetUri(clip, uri)
+        }
+    }
+
+    private val pickOutputFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        if (treeUri != null) {
+            saveAllClipsToFolder(treeUri)
         }
     }
 
@@ -211,7 +265,12 @@ class MainActivity : AppCompatActivity() {
         updateYtdlpBtn = findViewById(R.id.updateYtdlpBtn)
         urlInput = findViewById(R.id.urlInput)
         downloadBtn = findViewById(R.id.downloadBtn)
+        dlFormatGroup = findViewById(R.id.dlFormatGroup)
         rbFormatMp3 = findViewById(R.id.rbFormatMp3)
+        videoQualityRow = findViewById(R.id.videoQualityRow)
+        videoQualitySpinner = findViewById(R.id.videoQualitySpinner)
+        mp3QualityRow = findViewById(R.id.mp3QualityRow)
+        mp3QualitySpinner = findViewById(R.id.mp3QualitySpinner)
         dlProgressWrap = findViewById(R.id.dlProgressWrap)
         dlProgressBar = findViewById(R.id.dlProgressBar)
         dlProgressText = findViewById(R.id.dlProgressText)
@@ -262,13 +321,51 @@ class MainActivity : AppCompatActivity() {
         splitProgressBar = findViewById(R.id.splitProgressBar)
 
         resultsCard = findViewById(R.id.resultsCard)
+        saveAllFolderBtn = findViewById(R.id.saveAllFolderBtn)
         resultsSummaryText = findViewById(R.id.resultsSummaryText)
         resultsListContainer = findViewById(R.id.resultsListContainer)
+
+        setupQualitySpinners()
+    }
+
+    private fun setupQualitySpinners() {
+        val prefs = getSharedPreferences("mp4splitter_prefs", MODE_PRIVATE)
+        videoQualitySpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_item, videoQualities.map { it.label }
+        ).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        videoQualitySpinner.setSelection(prefs.getInt("video_quality_idx", 0).coerceIn(0, videoQualities.lastIndex))
+        videoQualitySpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                prefs.edit().putInt("video_quality_idx", pos).apply()
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        mp3QualitySpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_item, mp3Qualities.map { it.label }
+        ).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        mp3QualitySpinner.setSelection(prefs.getInt("mp3_quality_idx", 0).coerceIn(0, mp3Qualities.lastIndex))
+        mp3QualitySpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                prefs.edit().putInt("mp3_quality_idx", pos).apply()
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
     }
 
     private fun wireListeners() {
         updateYtdlpBtn.setOnClickListener { runUpdateYtDlp() }
         downloadBtn.setOnClickListener { startUrlDownload(urlInput.text.toString()) }
+        dlFormatGroup.setOnCheckedChangeListener { _, _ ->
+            val mp3 = rbFormatMp3.isChecked
+            videoQualityRow.visibility = if (mp3) View.GONE else View.VISIBLE
+            mp3QualityRow.visibility = if (mp3) View.VISIBLE else View.GONE
+        }
+        saveAllFolderBtn.setOnClickListener {
+            if (exportedClips.isNotEmpty()) {
+                pickOutputFolder.launch(null)
+            }
+        }
         urlInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO) {
                 startUrlDownload(urlInput.text.toString())
@@ -483,12 +580,14 @@ class MainActivity : AppCompatActivity() {
                         addOption("--no-playlist")
                         addOption("--no-mtime")
                         if (isMp3) {
+                            val mp3Opt = mp3Qualities[mp3QualitySpinner.selectedItemPosition.coerceIn(0, mp3Qualities.lastIndex)]
                             addOption("-f", "bestaudio/best")
                             addOption("-x")
                             addOption("--audio-format", "mp3")
-                            addOption("--audio-quality", "0")
+                            addOption("--audio-quality", mp3Opt.spec)
                         } else {
-                            addOption("-f", "bv*[vcodec^=avc1][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b")
+                            val vidOpt = videoQualities[videoQualitySpinner.selectedItemPosition.coerceIn(0, videoQualities.lastIndex)]
+                            addOption("-f", vidOpt.spec)
                             addOption("--merge-output-format", "mp4")
                         }
                         addOption("-o", "${jobDir.absolutePath}/%(title).80s [%(id)s].%(ext)s")
@@ -570,8 +669,11 @@ class MainActivity : AppCompatActivity() {
                     sizeBytes = file.length(),
                     savedLocation = savedLoc
                 )
+                exportedClips.clear()
+                exportedClips.add(clip)
                 resultsCard.visibility = View.VISIBLE
-                resultsSummaryText.text = "Saved MP3 audio to $savedLoc (ready to play or share)"
+                saveAllFolderBtn.visibility = View.GONE
+                resultsSummaryText.text = "Saved MP3 audio to $savedLoc (ready to play, save, or share)"
                 resultsListContainer.removeAllViews()
                 renderClipCard(clip, isFullDownload = true)
                 showBanner("Saved MP3: ${file.name} (${formatBytes(file.length())})", BannerType.OK)
@@ -1119,7 +1221,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderResults(clips: List<ExportedClip>, elapsedMs: Long) {
+        exportedClips.clear()
+        exportedClips.addAll(clips)
         resultsCard.visibility = View.VISIBLE
+        saveAllFolderBtn.visibility = if (clips.size >= 2) View.VISIBLE else View.GONE
         val loc = clips.firstOrNull()?.savedLocation ?: "MP4Splitter"
         resultsSummaryText.text =
             "Created ${clips.size} lossless ${if (clips.size == 1) "clip" else "clips"} in ${elapsedMs} ms • Saved to $loc"
@@ -1223,6 +1328,30 @@ class MainActivity : AppCompatActivity() {
         box.addView(meta)
         box.addView(btns)
 
+        val saveBtn = MaterialButton(this).apply {
+            text = "Download to Folder"
+            isAllCaps = false
+            setTextColor(ContextCompat.getColor(context, R.color.accent_dark))
+            backgroundTintList = android.content.res.ColorStateList.valueOf(
+                ContextCompat.getColor(context, R.color.accent)
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(40)
+            ).apply { topMargin = dp(6) }
+            insetTop = 0; insetBottom = 0
+            cornerRadius = dp(10)
+            isEnabled = clip.uri != null
+            setOnClickListener {
+                pendingSaveClip = clip
+                if (clip.mimeType.startsWith("audio/")) {
+                    saveAudioDoc.launch(clip.name)
+                } else {
+                    saveVideoDoc.launch(clip.name)
+                }
+            }
+        }
+        box.addView(saveBtn)
+
         if (clip.mimeType.startsWith("video/") && clip.uri != null && clip.uri!!.scheme == "content") {
             val ytBtn = MaterialButton(this).apply {
                 text = "Upload to YouTube"
@@ -1321,6 +1450,80 @@ class MainActivity : AppCompatActivity() {
                 showBanner("Renamed to $actualName", BannerType.OK)
             }.onFailure { err ->
                 showBanner("Rename failed: ${err.message}", BannerType.ERROR)
+            }
+        }
+    }
+
+    private fun copyClipToTargetUri(clip: ExportedClip, targetUri: Uri) {
+        val srcUri = clip.uri ?: return
+        lifecycleScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                try {
+                    val input = if (srcUri.scheme == "content") {
+                        contentResolver.openInputStream(srcUri)
+                    } else {
+                        FileInputStream(File(srcUri.path ?: ""))
+                    } ?: return@withContext Result.failure<Unit>(
+                        IllegalStateException("Could not open source clip.")
+                    )
+                    input.use { src ->
+                        val out = contentResolver.openOutputStream(targetUri)
+                            ?: return@withContext Result.failure<Unit>(
+                                IllegalStateException("Could not open destination file.")
+                            )
+                        out.use { dst -> src.copyTo(dst, 65536) }
+                    }
+                    Result.success(Unit)
+                } catch (t: Throwable) {
+                    Result.failure(t)
+                }
+            }
+            res.onSuccess {
+                showBanner("Saved ${clip.name} to selected folder!", BannerType.OK)
+            }.onFailure { err ->
+                showBanner("Save failed: ${err.message}", BannerType.ERROR)
+            }
+        }
+    }
+
+    private fun saveAllClipsToFolder(treeUri: Uri) {
+        val clips = exportedClips.toList()
+        if (clips.isEmpty()) return
+        saveAllFolderBtn.isEnabled = false
+        showBanner("Saving ${clips.size} clip(s) to selected folder...", BannerType.WARN)
+        lifecycleScope.launch {
+            var savedCount = 0
+            var failMsg: String? = null
+            withContext(Dispatchers.IO) {
+                try {
+                    val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                    val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+                    for (clip in clips) {
+                        val srcUri = clip.uri ?: continue
+                        val createdUri = DocumentsContract.createDocument(
+                            contentResolver, parentDocUri, clip.mimeType, clip.name
+                        ) ?: continue
+                        val input = if (srcUri.scheme == "content") {
+                            contentResolver.openInputStream(srcUri)
+                        } else {
+                            FileInputStream(File(srcUri.path ?: ""))
+                        } ?: continue
+                        input.use { src ->
+                            contentResolver.openOutputStream(createdUri)?.use { dst ->
+                                src.copyTo(dst, 65536)
+                            }
+                        }
+                        savedCount++
+                    }
+                } catch (t: Throwable) {
+                    failMsg = t.message ?: t::class.java.simpleName
+                }
+            }
+            saveAllFolderBtn.isEnabled = true
+            if (failMsg != null) {
+                showBanner("Saved $savedCount/${clips.size}; error: $failMsg", BannerType.ERROR)
+            } else {
+                showBanner("Saved $savedCount clip(s) to selected folder!", BannerType.OK)
             }
         }
     }

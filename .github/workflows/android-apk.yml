@@ -75,18 +75,18 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: android-v1.0.5
-          name: MP4 Splitter Android APK v1.0.5
+          tag_name: android-v1.0.6
+          name: MP4 Splitter Android APK v1.0.6
           body: |
             Installable Android APK (`arm64-v8a`) built from `android/` reusing `src/mp4split.c` via NDK/JNI.
 
-            - **New in v1.0.5:**
-              - **Rename clips after split:** Tap **Rename** on any exported clip or MP3 to rename it directly in `Movies/MP4Splitter/` or `Music/MP4Splitter/` (keeps extension automatically).
-              - **Upload to YouTube:** Tap **Upload to YouTube** on any exported video clip to send the video + renamed title straight to the official YouTube app (no Google Cloud/OAuth setup or API quota limit; falls back to Android Share Sheet if YouTube isn't installed).
+            - **New in v1.0.6:**
+              - **Download quality selector:** Choose **Best (H.264, up to 1080p)**, **Best incl. 4K (VP9/AV1)**, **1080p**, **720p**, **480p**, or **360p** for MP4 — and **Best VBR / 320 / 192 / 128 / 96 kbps** for MP3 (remembered across app launches).
+              - **Download to local folder:** Tap **Download to Folder** on any split clip (or **Save All to Folder** for multiple clips) to save directly to any folder on your phone or SD card via Android's folder picker.
+            - **Rename clips after split** & **Upload to YouTube** (sends video + renamed title straight to the YouTube app)
             - **Arbitrary split points with NO re-encoding** (`elst` edit lists when **Snap to keyframes** is off)
             - **Typed split point input with intelligent time parsing** (`1:23`, `1:23.5`, `90`, `1m30s`, `1 23`, `130 → 1:30`)
-            - **Persistent release signing:** Upgrades cleanly in place over `v1.0.2`–`v1.0.4` (same SHA-256 certificate).
-            - **Audio (MP3)** & **Video (MP4)** download via bundled `yt-dlp` + `ffmpeg` (`youtubedl-android` 0.18.1)
+            - **Persistent release signing:** Upgrades cleanly in place over `v1.0.2`–`v1.0.5` (same SHA-256 certificate).
             - In-app **Update yt-dlp** button & responsive phone/tablet layouts (`sw600dp`)
 
             Only download/upload content you own or have permission to use.

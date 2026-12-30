@@ -51,7 +51,7 @@ Because browsers enforce CORS on YouTube, a separate native Android app lives in
 
 - Built automatically via [`.github/workflows/android-apk.yml`](.github/workflows/android-apk.yml) (`arm64-v8a`) and signed with a persistent release PKCS12 keystore stored in GitHub Secrets so future APK versions upgrade cleanly in place.
 - Responsive single-column phone UI and two-column tablet workspace (`layout-sw600dp`) with safe cutout/gesture-bar insets.
-- Supports sharing YouTube/video URLs or local `.mp4` files from any Android app directly into **MP4 Splitter**, updating `yt-dlp` in-app, and saving split clips straight to `Movies/MP4Splitter/` (or `Music/MP4Splitter/`).
+- Supports downloading either **Video (MP4)** or **Audio (MP3)**, sharing YouTube/video URLs or local `.mp4` files from any Android app directly into **MP4 Splitter**, updating `yt-dlp` in-app, and saving outputs straight to `Movies/MP4Splitter/` (or `Music/MP4Splitter/`).
 
 ## Build & Test (Optional — Only When Modifying C Source)
 

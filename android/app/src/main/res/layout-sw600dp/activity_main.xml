@@ -164,6 +164,34 @@
                             app:strokeColor="@color/border" />
                     </LinearLayout>
 
+                    <RadioGroup
+                        android:id="@+id/dlFormatGroup"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <RadioButton
+                            android:id="@+id/rbFormatMp4"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:checked="true"
+                            android:minHeight="40dp"
+                            android:text="Video (MP4)"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13.5sp" />
+
+                        <RadioButton
+                            android:id="@+id/rbFormatMp3"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="20dp"
+                            android:minHeight="40dp"
+                            android:text="Audio (MP3)"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13.5sp" />
+                    </RadioGroup>
+
                     <LinearLayout
                         android:id="@+id/dlProgressWrap"
                         android:layout_width="match_parent"

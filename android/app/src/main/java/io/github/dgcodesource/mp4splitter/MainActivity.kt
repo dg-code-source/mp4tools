@@ -76,6 +76,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var updateYtdlpBtn: MaterialButton
     private lateinit var urlInput: EditText
     private lateinit var downloadBtn: MaterialButton
+    private lateinit var rbFormatMp3: RadioButton
     private lateinit var dlProgressWrap: LinearLayout
     private lateinit var dlProgressBar: ProgressBar
     private lateinit var dlProgressText: TextView
@@ -203,6 +204,7 @@ class MainActivity : AppCompatActivity() {
         updateYtdlpBtn = findViewById(R.id.updateYtdlpBtn)
         urlInput = findViewById(R.id.urlInput)
         downloadBtn = findViewById(R.id.downloadBtn)
+        rbFormatMp3 = findViewById(R.id.rbFormatMp3)
         dlProgressWrap = findViewById(R.id.dlProgressWrap)
         dlProgressBar = findViewById(R.id.dlProgressBar)
         dlProgressText = findViewById(R.id.dlProgressText)
@@ -425,13 +427,14 @@ class MainActivity : AppCompatActivity() {
         }
         if (isDownloading) return
 
+        val isMp3 = rbFormatMp3.isChecked
         isDownloading = true
         downloadBtn.isEnabled = false
         pickFileBtn.isEnabled = false
         dlProgressWrap.visibility = View.VISIBLE
         dlProgressBar.isIndeterminate = true
         dlProgressBar.progress = 0
-        dlProgressText.text = "Starting yt-dlp..."
+        dlProgressText.text = if (isMp3) "Starting yt-dlp (MP3)..." else "Starting yt-dlp (MP4)..."
         hideBanner()
 
         val processId = "dl_${System.currentTimeMillis()}"
@@ -448,8 +451,15 @@ class MainActivity : AppCompatActivity() {
                     val req = YoutubeDLRequest(url).apply {
                         addOption("--no-playlist")
                         addOption("--no-mtime")
-                        addOption("-f", "bv*[vcodec^=avc1][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b")
-                        addOption("--merge-output-format", "mp4")
+                        if (isMp3) {
+                            addOption("-f", "bestaudio/best")
+                            addOption("-x")
+                            addOption("--audio-format", "mp3")
+                            addOption("--audio-quality", "0")
+                        } else {
+                            addOption("-f", "bv*[vcodec^=avc1][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b")
+                            addOption("--merge-output-format", "mp4")
+                        }
                         addOption("-o", "${jobDir.absolutePath}/%(title).80s [%(id)s].%(ext)s")
                     }
                     YoutubeDL.getInstance().execute(req, processId) { progress, eta, line ->
@@ -468,17 +478,22 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
+                    val expectedExts = if (isMp3) {
+                        setOf("mp3")
+                    } else {
+                        setOf("mp4", "m4a", "mov", "mkv")
+                    }
                     val downloaded = jobDir.listFiles()
                         ?.filter { f ->
                             f.isFile && !f.name.endsWith(".part") && !f.name.endsWith(".ytdl") &&
-                                (f.name.endsWith(".mp4", true) ||
-                                    f.name.endsWith(".m4a", true) ||
-                                    f.name.endsWith(".mov", true) ||
-                                    f.name.endsWith(".mkv", true))
+                                f.extension.lowercase(Locale.US) in expectedExts
                         }
                         ?.maxByOrNull { it.length() }
                         ?: return@withContext Result.failure<File>(
-                            IllegalStateException("Download completed, but no MP4 file was produced.")
+                            IllegalStateException(
+                                if (isMp3) "Download completed, but no MP3 file was produced."
+                                else "Download completed, but no MP4 file was produced."
+                            )
                         )
                     Result.success(downloaded)
                 } catch (t: Throwable) {
@@ -493,10 +508,44 @@ class MainActivity : AppCompatActivity() {
             dlProgressWrap.visibility = View.GONE
 
             result.onSuccess { file ->
-                showBanner("Downloaded ${file.name} (${formatBytes(file.length())}). Opening...", BannerType.OK)
-                openLocalFile(file, file.name)
+                if (isMp3) {
+                    saveDownloadedMp3AndShow(file)
+                } else {
+                    showBanner("Downloaded ${file.name} (${formatBytes(file.length())}). Opening...", BannerType.OK)
+                    openLocalFile(file, file.name)
+                }
             }.onFailure { err ->
                 showBanner("Download failed: ${err.message ?: err::class.java.simpleName}", BannerType.ERROR)
+            }
+        }
+    }
+
+    private fun saveDownloadedMp3AndShow(file: File) {
+        lifecycleScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                try {
+                    Result.success(saveClipToDevice(file, file.name, "audio/mpeg"))
+                } catch (t: Throwable) {
+                    Result.failure(t)
+                }
+            }
+            saved.onSuccess { (uri, savedLoc) ->
+                val clip = ExportedClip(
+                    name = file.name,
+                    uri = uri,
+                    mimeType = "audio/mpeg",
+                    startMs = 0.0,
+                    endMs = 0.0,
+                    sizeBytes = file.length(),
+                    savedLocation = savedLoc
+                )
+                resultsCard.visibility = View.VISIBLE
+                resultsSummaryText.text = "Saved MP3 audio to $savedLoc (ready to play or share)"
+                resultsListContainer.removeAllViews()
+                renderClipCard(clip, isFullDownload = true)
+                showBanner("Saved MP3: ${file.name} (${formatBytes(file.length())})", BannerType.OK)
+            }.onFailure { err ->
+                showBanner("Failed saving MP3: ${err.message}", BannerType.ERROR)
             }
         }
     }
@@ -987,77 +1036,85 @@ class MainActivity : AppCompatActivity() {
         resultsListContainer.removeAllViews()
 
         for (clip in clips) {
-            val box = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setBackgroundResource(R.drawable.bg_item)
-                setPadding(dp(12), dp(12), dp(12), dp(12))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(8) }
-            }
-
-            val title = TextView(this).apply {
-                text = clip.name
-                setTextColor(ContextCompat.getColor(context, R.color.text_primary))
-                textSize = 13.5f
-                setTypeface(null, android.graphics.Typeface.BOLD)
-            }
-            val meta = TextView(this).apply {
-                val dur = clip.endMs - clip.startMs
-                text = "${formatTime(clip.startMs)} → ${formatTime(clip.endMs)} (${formatTime(dur)}) • ${formatBytes(clip.sizeBytes)}"
-                setTextColor(ContextCompat.getColor(context, R.color.text_muted))
-                textSize = 12f
-                setPadding(0, dp(2), 0, dp(6))
-            }
-
-            val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val playBtn = MaterialButton(
-                this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
-            ).apply {
-                text = "Play"
-                isAllCaps = false
-                setTextColor(ContextCompat.getColor(context, R.color.text_primary))
-                strokeColor = android.content.res.ColorStateList.valueOf(
-                    ContextCompat.getColor(context, R.color.border)
-                )
-                layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) }
-                insetTop = 0; insetBottom = 0
-                isEnabled = clip.uri != null && clip.uri.scheme == "content"
-                setOnClickListener {
-                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(clip.uri, clip.mimeType)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    runCatching { startActivity(viewIntent) }
-                }
-            }
-            val shareBtn = MaterialButton(this).apply {
-                text = "Share"
-                isAllCaps = false
-                setTextColor(Color.WHITE)
-                backgroundTintList = android.content.res.ColorStateList.valueOf(
-                    ContextCompat.getColor(context, R.color.primary)
-                )
-                layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
-                insetTop = 0; insetBottom = 0
-                isEnabled = clip.uri != null && clip.uri.scheme == "content"
-                setOnClickListener {
-                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = clip.mimeType
-                        putExtra(Intent.EXTRA_STREAM, clip.uri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    runCatching { startActivity(Intent.createChooser(shareIntent, "Share clip")) }
-                }
-            }
-            btns.addView(playBtn)
-            btns.addView(shareBtn)
-            box.addView(title)
-            box.addView(meta)
-            box.addView(btns)
-            resultsListContainer.addView(box)
+            renderClipCard(clip, isFullDownload = false)
         }
+    }
+
+    private fun renderClipCard(clip: ExportedClip, isFullDownload: Boolean) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_item)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+
+        val title = TextView(this).apply {
+            text = clip.name
+            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+            textSize = 13.5f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        }
+        val meta = TextView(this).apply {
+            text = if (isFullDownload) {
+                "MP3 Audio • ${formatBytes(clip.sizeBytes)} • ${clip.savedLocation}"
+            } else {
+                val dur = clip.endMs - clip.startMs
+                "${formatTime(clip.startMs)} → ${formatTime(clip.endMs)} (${formatTime(dur)}) • ${formatBytes(clip.sizeBytes)}"
+            }
+            setTextColor(ContextCompat.getColor(context, R.color.text_muted))
+            textSize = 12f
+            setPadding(0, dp(2), 0, dp(6))
+        }
+
+        val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val playBtn = MaterialButton(
+            this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
+        ).apply {
+            text = "Play"
+            isAllCaps = false
+            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+            strokeColor = android.content.res.ColorStateList.valueOf(
+                ContextCompat.getColor(context, R.color.border)
+            )
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) }
+            insetTop = 0; insetBottom = 0
+            isEnabled = clip.uri != null && clip.uri.scheme == "content"
+            setOnClickListener {
+                val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(clip.uri, clip.mimeType)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                runCatching { startActivity(viewIntent) }
+            }
+        }
+        val shareBtn = MaterialButton(this).apply {
+            text = "Share"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(
+                ContextCompat.getColor(context, R.color.primary)
+            )
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
+            insetTop = 0; insetBottom = 0
+            isEnabled = clip.uri != null && clip.uri.scheme == "content"
+            setOnClickListener {
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = clip.mimeType
+                    putExtra(Intent.EXTRA_STREAM, clip.uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                runCatching { startActivity(Intent.createChooser(shareIntent, "Share file")) }
+            }
+        }
+        btns.addView(playBtn)
+        btns.addView(shareBtn)
+        box.addView(title)
+        box.addView(meta)
+        box.addView(btns)
+        resultsListContainer.addView(box)
     }
 
     private enum class BannerType { OK, WARN, ERROR }
